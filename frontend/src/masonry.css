@@ -1,0 +1,18 @@
+/* Wrapping flow is readable even before (or without) a measured layout. */
+.masonry-gallery {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.masonry-gallery > .entry-card {
+  width: min(100%, var(--card-width));
+  flex: none;
+}
+.masonry-gallery[data-packed] > .entry-card {
+  position: absolute;
+  top: var(--card-top);
+  left: var(--card-left);
+}
