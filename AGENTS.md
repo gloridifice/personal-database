@@ -23,3 +23,5 @@ design and task files. Treat completed changes, archived changes, and
 ## Frontend
 
 Use the project-local [Astryx workflow](.agents/skills/astryx-project/SKILL.md) for the application frame and base controls. For navigation, search, drawers and other animated interactions, select components from the bundled [Motion UI skill](.agents/skills/motion-ui/SKILL.md), record adaptations in `frontend/vendor/motion-ui/NOTICE`, and preserve keyboard and reduced-motion behavior. Do not import the entire skill into the production bundle.
+
+After implementing and validating frontend changes, deploy them to the running local Personal Database at `http://127.0.0.1:4318/` unless the user opts out. Build with `npm --prefix frontend run build` and confirm that the running site serves `%LOCALAPPDATA%\PersonalDatabase\app\frontend\dist\index.html` before updating it. Copy new assets first, retain old assets, and atomically replace `index.html`, backing up the previous entry point under `%LOCALAPPDATA%\PersonalDatabase\releases\`. Verify the new HTML and assets over HTTP. Do not restart the backend or modify data for a frontend-only deployment.
