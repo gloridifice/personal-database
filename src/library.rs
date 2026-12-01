@@ -18,6 +18,7 @@ use crate::{
         self, Attachment, Author, AuthorUpdate, CardType, Entry, EntryInput, Named, Store, Tag,
         TagInput, WriteTarget,
     },
+    trash::{self, Kind as TrashKind},
 };
 
 #[derive(Clone, Copy)]
@@ -41,8 +42,8 @@ pub(crate) async fn named(
     id: i64,
 ) -> Result<Named, Error> {
     let sql = match kind {
-        NamedKind::Collection => "SELECT id, name FROM collections WHERE id = ?",
-        NamedKind::List => "SELECT id, name FROM lists WHERE id = ?",
+        NamedKind::Collection => "SELECT id, name FROM active_collections WHERE id = ?",
+        NamedKind::List => "SELECT id, name FROM active_lists WHERE id = ?",
     };
     sqlx::query_as(sql)
         .bind(id)
@@ -52,7 +53,7 @@ pub(crate) async fn named(
 }
 
 pub(crate) async fn list_owner(conn: &mut SqliteConnection, id: i64) -> Result<i64, Error> {
-    sqlx::query_scalar("SELECT collection_id FROM lists WHERE id = ?")
+    sqlx::query_scalar("SELECT collection_id FROM active_lists WHERE id = ?")
         .bind(id)
         .fetch_optional(conn)
         .await?
@@ -96,8 +97,12 @@ pub(crate) async fn rename(
 ) -> Result<Named, Error> {
     let name = store::required(name, "name")?;
     let sql = match kind {
-        NamedKind::Collection => "UPDATE collections SET name = ? WHERE id = ? RETURNING id, name",
-        NamedKind::List => "UPDATE lists SET name = ? WHERE id = ? RETURNING id, name",
+        NamedKind::Collection => {
+            "UPDATE collections SET name = ? WHERE id = ? AND trashed_at IS NULL RETURNING id, name"
+        }
+        NamedKind::List => {
+            "UPDATE lists SET name = ? WHERE id = ? AND id IN (SELECT id FROM active_lists) RETURNING id, name"
+        }
     };
     let mut tx = store.db.begin().await?;
     if let Some(expected) = expected {
@@ -115,7 +120,7 @@ pub(crate) async fn rename(
 
 pub(crate) async fn tag(conn: &mut SqliteConnection, id: i64) -> Result<(i64, Tag), Error> {
     let (collection_id, name, aliases): (i64, String, String) = sqlx::query_as(
-        "SELECT collection_id, name, (SELECT json_group_array(json_object('locale', locale, 'value', value) ORDER BY position) FROM tag_aliases WHERE tag_id = tags.id) FROM tags WHERE id = ?",
+        "SELECT collection_id, name, (SELECT json_group_array(json_object('locale', locale, 'value', value) ORDER BY position) FROM tag_aliases WHERE tag_id = tags.id) FROM tags WHERE id = ? AND collection_id IN (SELECT id FROM active_collections)",
     ).bind(id).fetch_optional(conn).await?.ok_or_else(|| Error::missing("tag"))?;
     Ok((
         collection_id,
@@ -134,8 +139,11 @@ pub(crate) async fn save_tag(
     expected: Option<&str>,
 ) -> Result<Tag, Error> {
     let mut tx = store.db.begin().await?;
-    if let (WriteTarget::Existing(id), Some(expected)) = (&target, expected) {
-        check_version(&version(&tag(&mut tx, *id).await?.1)?, expected)?;
+    if let WriteTarget::Existing(id) = &target {
+        let (_, current) = tag(&mut tx, *id).await?;
+        if let Some(expected) = expected {
+            check_version(&version(&current)?, expected)?;
+        }
     }
     let tag = store::save_tag(&mut tx, target, input).await?;
     tx.commit().await?;
@@ -330,6 +338,15 @@ pub(crate) enum Target {
 }
 
 impl Target {
+    fn recyclable(&self) -> Option<(TrashKind, i64)> {
+        match *self {
+            Self::Collection(id) => Some((TrashKind::Collection, id)),
+            Self::List(id) => Some((TrashKind::List, id)),
+            Self::Entry(id) => Some((TrashKind::Entry, id)),
+            _ => None,
+        }
+    }
+
     fn kind(&self) -> &'static str {
         match self {
             Self::Collection(_) => "collection",
@@ -353,8 +370,8 @@ impl Target {
                 Some("SELECT a.storage_key FROM attachments a JOIN entries e ON e.id = a.entry_id WHERE e.collection_id = ?"),
             ),
             Self::List(_) => ("DELETE FROM lists WHERE id = ?", "SELECT 'entries_unlinked', entry_id FROM entry_lists WHERE list_id = ? ORDER BY entry_id", None),
-            Self::Tag(_) => ("DELETE FROM tags WHERE id = ?", "SELECT 'entries_unlinked', entry_id FROM entry_tags WHERE tag_id = ? ORDER BY entry_id", None),
-            Self::Author(_) => ("DELETE FROM authors WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM entry_authors WHERE author_id = ?1)", "SELECT 'entries_blocking_delete', entry_id FROM entry_authors WHERE author_id = ? ORDER BY entry_id", None),
+            Self::Tag(_) => ("DELETE FROM tags WHERE id = ?", "SELECT CASE WHEN e.id IS NULL THEN 'recycled_entries_unlinked' ELSE 'entries_unlinked' END, et.entry_id FROM entry_tags et LEFT JOIN active_entries e ON e.id = et.entry_id WHERE et.tag_id = ? ORDER BY et.entry_id", None),
+            Self::Author(_) => ("DELETE FROM authors WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM entry_authors WHERE author_id = ?1)", "SELECT CASE WHEN e.id IS NULL THEN 'recycled_entries_blocking_delete' ELSE 'entries_blocking_delete' END, ea.entry_id FROM entry_authors ea LEFT JOIN active_entries e ON e.id = ea.entry_id WHERE ea.author_id = ? ORDER BY ea.entry_id", None),
             Self::Entry(_) => ("DELETE FROM entries WHERE id = ?", "SELECT 'attachments', id FROM attachments WHERE entry_id = ? ORDER BY id", Some("SELECT storage_key FROM attachments WHERE entry_id = ?")),
             Self::Attachment(_) => ("DELETE FROM attachments WHERE id = ?", "SELECT 'covers_cleared', id FROM entries WHERE cover_attachment_id = ? ORDER BY id", Some("SELECT storage_key FROM attachments WHERE id = ?")),
         }
@@ -378,9 +395,17 @@ pub(crate) struct Impact {
     sample_ids: Vec<i64>,
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DeleteAction {
+    MoveToTrash,
+    Permanent,
+}
+
 #[derive(Serialize)]
 pub(crate) struct DeletePreview {
     pub(crate) object: Value,
+    action: DeleteAction,
     pub(crate) effects: BTreeMap<String, Impact>,
     pub(crate) blocked: bool,
     #[serde(skip)]
@@ -412,9 +437,34 @@ async fn deletion_snapshot(
         }
         Target::Attachment(id) => (json!(attachment(conn, *id).await?), None),
     };
+    let action = if target.recyclable().is_some() {
+        DeleteAction::MoveToTrash
+    } else {
+        DeleteAction::Permanent
+    };
+    impact_snapshot(conn, target, object, revision.as_deref(), action).await
+}
+
+pub(crate) async fn impact_snapshot(
+    conn: &mut SqliteConnection,
+    target: &Target,
+    object: Value,
+    revision: Option<&str>,
+    action: DeleteAction,
+) -> Result<DeletePreview, Error> {
     let mut hash = Sha256::new();
-    hash.update(version(&(target, &object, revision))?.as_bytes());
-    let query = sqlx::query_as::<_, (String, i64)>(target.sql().1);
+    hash.update(version(&(target, &object, revision, action))?.as_bytes());
+    let sql = match (action, target) {
+        (DeleteAction::MoveToTrash, Target::Collection(_)) =>
+            "SELECT 'entries' AS kind, id FROM active_entries WHERE collection_id = ?1
+             UNION ALL SELECT 'lists', id FROM active_lists WHERE collection_id = ?1
+             UNION ALL SELECT 'tags', id FROM tags WHERE collection_id = ?1
+             UNION ALL SELECT 'attachments', a.id FROM attachments a JOIN active_entries e ON e.id = a.entry_id WHERE e.collection_id = ?1 ORDER BY kind, id",
+        (DeleteAction::MoveToTrash, Target::List(_)) =>
+            "SELECT 'entries_hidden_from_list', entry_id FROM entry_lists el JOIN active_entries e ON e.id = el.entry_id WHERE list_id = ? ORDER BY entry_id",
+        _ => target.sql().1,
+    };
+    let query = sqlx::query_as::<_, (String, i64)>(sql);
     let mut rows = match target {
         Target::Author(id) => query.bind(id),
         _ => query.bind(target.numeric_id()),
@@ -426,15 +476,18 @@ async fn deletion_snapshot(
         hash.update([kind.len() as u8]);
         hash.update(kind.as_bytes());
         hash.update(id.to_le_bytes());
+        let show_sample = !kind.starts_with("recycled_");
         let impact = effects.entry(kind).or_default();
         impact.count += 1;
-        if impact.sample_ids.len() < 20 {
+        if show_sample && impact.sample_ids.len() < 20 {
             impact.sample_ids.push(id);
         }
     }
-    let blocked = effects.contains_key("entries_blocking_delete");
+    let blocked = effects.contains_key("entries_blocking_delete")
+        || effects.contains_key("recycled_entries_blocking_delete");
     Ok(DeletePreview {
         object,
+        action,
         effects,
         blocked,
         fingerprint: URL_SAFE_NO_PAD.encode(hash.finalize()),
@@ -456,11 +509,36 @@ pub(crate) async fn delete(
             ));
         }
     }
+    if let Some((kind, id)) = target.recyclable() {
+        trash::move_to_trash(&mut tx, kind, id).await?;
+        tx.commit().await?;
+        return Ok(());
+    }
+    // An old URL or MCP ID must not change the contents of a trashed owner.
+    match target {
+        Target::Tag(id) => {
+            tag(&mut tx, *id).await?;
+        }
+        Target::Attachment(id) => {
+            attachment(&mut tx, *id).await?;
+        }
+        _ => {}
+    }
+    let keys = permanent_delete(&mut tx, target).await?;
+    tx.commit().await?;
+    remove_files(store, keys).await;
+    Ok(())
+}
+
+pub(crate) async fn permanent_delete(
+    conn: &mut SqliteConnection,
+    target: &Target,
+) -> Result<Vec<String>, Error> {
     let (statement, _, files) = target.sql();
     let keys = if let Some(files) = files {
         sqlx::query_scalar::<_, String>(files)
             .bind(target.numeric_id())
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut *conn)
             .await?
     } else {
         Vec::new()
@@ -470,12 +548,12 @@ pub(crate) async fn delete(
         Target::Author(id) => query.bind(id),
         _ => query.bind(target.numeric_id()),
     }
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?
     .rows_affected();
     if deleted == 0 {
         if let Target::Author(id) = target {
-            author(&mut tx, id).await?;
+            author(conn, id).await?;
             return Err(Error::new(
                 StatusCode::CONFLICT,
                 "author is referenced by an entry",
@@ -483,15 +561,17 @@ pub(crate) async fn delete(
         }
         return Err(Error::missing(target.kind()));
     }
-    tx.commit().await?;
+    Ok(keys)
+}
+
+pub(crate) async fn remove_files(store: &Store, keys: Vec<String>) {
     for key in keys {
         attachments::remove_file(store.files.join(key)).await;
     }
-    Ok(())
 }
 
 pub(crate) async fn attachment(conn: &mut SqliteConnection, id: i64) -> Result<Attachment, Error> {
-    sqlx::query_as("SELECT id, name, size, preview_kind FROM attachments WHERE id = ?")
+    sqlx::query_as("SELECT a.id, a.name, a.size, a.preview_kind FROM attachments a JOIN active_entries e ON e.id = a.entry_id WHERE a.id = ?")
         .bind(id)
         .fetch_optional(conn)
         .await?

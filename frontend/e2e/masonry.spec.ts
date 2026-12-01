@@ -87,19 +87,21 @@ test('short columns stay packed across a late portrait, filtering and viewport c
   await expectPacked(cards);
 });
 
-test('a coverless regular card starts with its repository and wraps counts only when needed', async ({ page, request, library }) => {
+test('cards preserve repository placement, group titles tightly, and wrap authors and tags only when needed', async ({ page, request, library }) => {
   const api = `${library.origin}/api`;
   async function post(path: string, data: object | Buffer) {
     const response = await request.post(`${api}${path}`, { data, failOnStatusCode: true });
     return response.json();
   }
   const { id } = await post('/collections', { name: '卡片样本' });
-  const tagName = '图形渲染与色彩管理学习笔记';
+  const tagName = '图形与色彩管理';
   const tag = await post(`/collections/${id}/tags`, { name: tagName, aliases: [] });
-  await post('/authors', { id: 'lin_yun', name: '林云', url: '' });
+  await post('/authors', { id: 'lin_yun', name: '林云（编者）', url: '' });
   const title = '图形学资料';
+  const subtitle = '渲染、颜色和材质';
+  const description = '用于整理图形学资料。';
   const entry = await post(`/collections/${id}/entries`, {
-    title, card_type: 'regular', description: '', author_ids: ['lin_yun'], list_ids: [], tag_ids: [tag.id],
+    title, subtitle, card_type: 'regular', description, author_ids: ['lin_yun'], list_ids: [], tag_ids: [tag.id],
     links: ['https://github.com/meta/astryx'],
   });
   const file = await post(`/entries/${entry.id}/attachments?name=portrait.png`, portraitPng);
@@ -110,27 +112,36 @@ test('a coverless regular card starts with its repository and wraps counts only 
   const repo = card.getByRole('link', { name: 'meta/astryx', exact: true });
   await expect(repo).toHaveCount(1);
   expect((await repo.boundingBox())!.y).toBeLessThan((await heading.boundingBox())!.y);
-  await expect(card.getByText('林云')).toBeVisible();
   const tagLabel = card.getByText(tagName, { exact: true });
-  const counts = card.getByRole('list', { name: '附件和链接数量' });
-  await expect(counts.getByRole('listitem')).toHaveText(['附件：1', '链接：1']);
+  const author = card.getByText(/林云（编者）/);
+  await expect(card.getByRole('list', { name: '附件和链接数量' })).toHaveCount(0);
+  await expect(tagLabel).toBeVisible();
+  expect(Math.abs((await tagLabel.boundingBox())!.x - (await heading.boundingBox())!.x)).toBeLessThan(1);
+  await page.getByRole('button', { name: '显示常规卡片作者' }).click();
+  await page.getByRole('button', { name: '显示简介' }).click();
 
-  async function expectCountLayout(stacked: boolean) {
+  async function expectAttributionLayout(stacked: boolean) {
     await expect(async () => {
-      const [tagBox, countBox, titleBox] = await Promise.all([tagLabel.boundingBox(), counts.boundingBox(), heading.boundingBox()]);
+      const [tagBox, authorBox, titleBox, subtitleBox, descriptionBox] = await Promise.all(
+        [tagLabel, author, heading, card.getByText(subtitle), card.getByText(description)].map(locator => locator.boundingBox()),
+      );
+      expect(Math.abs(authorBox!.x - titleBox!.x)).toBeLessThan(1);
+      const groupGap = descriptionBox!.y - subtitleBox!.y - subtitleBox!.height;
+      expect(groupGap).toBeGreaterThan(subtitleBox!.y - titleBox!.y - titleBox!.height);
+      expect(groupGap).toBeGreaterThan(authorBox!.y - descriptionBox!.y - descriptionBox!.height);
       if (stacked) {
-        expect(countBox!.y).toBeGreaterThanOrEqual(tagBox!.y + tagBox!.height);
-        expect(Math.abs(countBox!.x - tagBox!.x)).toBeLessThan(1);
+        expect(tagBox!.y).toBeGreaterThanOrEqual(authorBox!.y + authorBox!.height);
+        expect(Math.abs(tagBox!.x - authorBox!.x)).toBeLessThan(1);
       } else {
-        expect(countBox!.x).toBeGreaterThan(tagBox!.x + tagBox!.width);
-        expect(Math.abs(countBox!.y + countBox!.height / 2 - tagBox!.y - tagBox!.height / 2)).toBeLessThan(1);
-        expect(Math.abs(countBox!.x + countBox!.width - titleBox!.x - titleBox!.width)).toBeLessThan(1);
+        expect(tagBox!.x).toBeGreaterThan(authorBox!.x + authorBox!.width);
+        expect(Math.abs((authorBox!.y + authorBox!.height / 2) - (tagBox!.y + tagBox!.height / 2))).toBeLessThan(1);
+        expect(Math.abs(tagBox!.x + tagBox!.width - titleBox!.x - titleBox!.width)).toBeLessThan(1);
       }
     }).toPass({ timeout: 4000 });
   }
-  await expectCountLayout(false);
+  await expectAttributionLayout(false);
   await page.setViewportSize({ width: 250, height: 844 });
-  await expectCountLayout(true);
+  await expectAttributionLayout(true);
 
   await request.put(`${api}/entries/${entry.id}/cover`, { data: { attachment_id: file.id }, failOnStatusCode: true });
   await page.reload();

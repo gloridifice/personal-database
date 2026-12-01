@@ -47,7 +47,7 @@ impl Store {
         let version = sqlx::query_scalar::<_, i64>("PRAGMA user_version")
             .fetch_one(&mut *tx)
             .await?;
-        if !(0..=2).contains(&version) {
+        if !(0..=3).contains(&version) {
             anyhow::bail!("unsupported SQLite schema version {version}");
         }
         if version == 0 {
@@ -57,6 +57,11 @@ impl Store {
         }
         if version < 2 {
             sqlx::raw_sql(include_str!("schema-v2.sql"))
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 3 {
+            sqlx::raw_sql(include_str!("schema-v3.sql"))
                 .execute(&mut *tx)
                 .await?;
         }
@@ -250,7 +255,7 @@ pub(crate) fn author_url(url: &str) -> Result<String, Error> {
 }
 
 pub(crate) async fn require_collection(conn: &mut SqliteConnection, id: i64) -> Result<(), Error> {
-    sqlx::query_scalar::<_, i64>("SELECT id FROM collections WHERE id = ?")
+    sqlx::query_scalar::<_, i64>("SELECT id FROM active_collections WHERE id = ?")
         .bind(id)
         .fetch_optional(conn)
         .await?
@@ -259,7 +264,7 @@ pub(crate) async fn require_collection(conn: &mut SqliteConnection, id: i64) -> 
 }
 
 pub(crate) async fn require_entry(conn: &mut SqliteConnection, id: i64) -> Result<i64, Error> {
-    sqlx::query_scalar("SELECT collection_id FROM entries WHERE id = ?")
+    sqlx::query_scalar("SELECT collection_id FROM active_entries WHERE id = ?")
         .bind(id)
         .fetch_optional(conn)
         .await?
@@ -269,7 +274,7 @@ pub(crate) async fn require_entry(conn: &mut SqliteConnection, id: i64) -> Resul
 pub(crate) async fn navigation(db: &SqlitePool) -> Result<Vec<CollectionNav>, Error> {
     let rows = sqlx::query_as::<_, (i64, String, String)>(
         "SELECT c.id, c.name, (SELECT json_group_array(json_object('id', id, 'name', name) ORDER BY id)
-         FROM lists WHERE collection_id = c.id) FROM collections c ORDER BY c.id"
+         FROM active_lists WHERE collection_id = c.id) FROM active_collections c ORDER BY c.id"
     ).fetch_all(db).await?;
     rows.into_iter()
         .map(|(id, name, lists)| {
@@ -398,7 +403,8 @@ pub(crate) async fn save_entry(
             for delete in [
                 "DELETE FROM entry_links WHERE entry_id = ?",
                 "DELETE FROM entry_authors WHERE entry_id = ?",
-                "DELETE FROM entry_lists WHERE entry_id = ?",
+                // The public input replaces visible memberships only. Keep links to recycled lists.
+                "DELETE FROM entry_lists WHERE entry_id = ? AND list_id IN (SELECT id FROM active_lists)",
                 "DELETE FROM entry_tags WHERE entry_id = ?",
                 "DELETE FROM entry_github WHERE entry_id = ?",
             ] {
@@ -444,28 +450,34 @@ pub(crate) async fn save_entry(
             .await
             .map_err(|e| relation_error(e, "unknown author reference"))?;
     }
-    for (ids, statement, message) in [
-        (
-            input.list_ids,
-            "INSERT INTO entry_lists (collection_id, entry_id, list_id) VALUES (?, ?, ?)",
-            "list reference must belong to the entry's collection",
-        ),
-        (
-            input.tag_ids,
-            "INSERT INTO entry_tags (collection_id, entry_id, tag_id) VALUES (?, ?, ?)",
-            "tag reference must belong to the entry's collection",
-        ),
-    ] {
-        let mut included = HashSet::new();
-        for target in ids.into_iter().filter(|id| included.insert(*id)) {
-            sqlx::query(statement)
-                .bind(collection)
-                .bind(id)
-                .bind(target)
-                .execute(&mut *conn)
-                .await
-                .map_err(|e| relation_error(e, message))?;
+    let mut included = HashSet::new();
+    for list in input.list_ids.into_iter().filter(|id| included.insert(*id)) {
+        let result = sqlx::query(
+            "INSERT INTO entry_lists (collection_id, entry_id, list_id)
+            SELECT collection_id, ?, id FROM active_lists WHERE id = ? AND collection_id = ?",
+        )
+        .bind(id)
+        .bind(list)
+        .bind(collection)
+        .execute(&mut *conn)
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(Error::bad(
+                "list reference must be an active list in the entry's collection",
+            ));
         }
+    }
+    included.clear();
+    for tag in input.tag_ids.into_iter().filter(|id| included.insert(*id)) {
+        sqlx::query("INSERT INTO entry_tags (collection_id, entry_id, tag_id) VALUES (?, ?, ?)")
+            .bind(collection)
+            .bind(id)
+            .bind(tag)
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| {
+                relation_error(e, "tag reference must belong to the entry's collection")
+            })?;
     }
     for (position, (owner, repo)) in repos.iter().enumerate() {
         sqlx::query("INSERT INTO github_repos (owner, repo) VALUES (?, ?) ON CONFLICT DO NOTHING")
@@ -571,11 +583,12 @@ pub(crate) async fn entries(
     let mut tx = conn.begin().await?;
     require_collection(&mut tx, collection).await?;
     if let Some(list) = list {
-        let owner = sqlx::query_scalar::<_, i64>("SELECT collection_id FROM lists WHERE id = ?")
-            .bind(list)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| Error::missing("list"))?;
+        let owner =
+            sqlx::query_scalar::<_, i64>("SELECT collection_id FROM active_lists WHERE id = ?")
+                .bind(list)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(|| Error::missing("list"))?;
         if owner != collection {
             return Err(Error::bad("list reference must belong to this collection"));
         }

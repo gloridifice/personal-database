@@ -1,5 +1,5 @@
 import { Button, CheckboxInput } from '@astryxdesign/core';
-import { ArrowUpRight, CalendarDays, FileText, Github, Image as ImageIcon, Link2, Paperclip, Pencil, Plus, Star, UserRound } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, FileText, Github, Image as ImageIcon, Link2, Pencil, Plus, Star, UserRound } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import {
   attachmentPath, collection, entryPath, httpLink, reason, remove, upload, write,
@@ -44,15 +44,19 @@ function Tokens({ labels }: { labels: string[] }) {
 
 type Lookups = { authors: Author[]; tags: Tag[] };
 
-export function EntryCard({ entry, authors, tags, onOpen }: Lookups & { entry: Entry; onOpen: () => void }) {
+export function EntryCard({ entry, authors, tags, showDescription, showRegularAuthors, onOpen }: Lookups & {
+  entry: Entry; showDescription: boolean; showRegularAuthors: boolean; onOpen: () => void;
+}) {
   const subtitleId = useId();
   const tagNames = entry.tag_ids.map(id => tags.find(tag => tag.id === id)?.name ?? `#${id}`);
-  const authorNames = entry.author_ids.map(id => authors.find(author => author.id === id)?.name ?? id);
+  const authorNames = showRegularAuthors || entry.card_type === 'illustration'
+    ? entry.author_ids.map(id => authors.find(author => author.id === id)?.name ?? id)
+    : [];
   const showCover = entry.cover_attachment_id !== null || entry.card_type === 'illustration';
   const repos = entry.github.length > 0 ? <RepoList repos={entry.github} /> : null;
-  const attachmentCount = entry.attachments.length;
-  const linkCount = entry.links.length;
-  const hasCounts = attachmentCount > 0 || linkCount > 0;
+  const description = showDescription && entry.description.trim() ? entry.description : null;
+  const hasAttribution = authorNames.length > 0 || tagNames.length > 0;
+  const inlineRepos = showCover ? repos : null;
   return (
     <article className="entry-card" data-type={entry.card_type} aria-label={entry.title}>
       {showCover && <Cover key={entry.cover_attachment_id} entry={entry} />}
@@ -62,32 +66,39 @@ export function EntryCard({ entry, authors, tags, onOpen }: Lookups & { entry: E
           <h3><button type="button" className="card-target" aria-describedby={entry.subtitle ? subtitleId : undefined} onClick={onOpen}>{entry.title}<ArrowUpRight size="1rem" aria-hidden="true" /></button></h3>
           {entry.subtitle && <p id={subtitleId} className="entry-subtitle">{entry.subtitle}</p>}
         </hgroup>
-        {entry.card_type === 'regular' && entry.description.trim() && <p className="description">{entry.description}</p>}
-        {authorNames.length > 0 && <p className="card-authors"><UserRound size="var(--space-4)" aria-hidden="true" /><i className="sr-only">作者：</i>{authorNames.join('、')}</p>}
-        {showCover && repos}
-        {(tagNames.length > 0 || hasCounts) && <footer className="card-meta">
-          {tagNames.length > 0 && <Tokens labels={tagNames} />}
-          {hasCounts && <ul className="card-counts" role="list" aria-label="附件和链接数量">
-            {attachmentCount > 0 && <li><Paperclip size="var(--space-3)" aria-hidden="true" /><i className="sr-only">附件：</i>{attachmentCount}</li>}
-            {linkCount > 0 && <li><Link2 size="var(--space-3)" aria-hidden="true" /><i className="sr-only">链接：</i>{linkCount}</li>}
-          </ul>}
-        </footer>}
+        {(description || inlineRepos || hasAttribution) && <section className="card-details">
+          {description && <p className="description">{description}</p>}
+          {inlineRepos}
+          {hasAttribution && <footer className="card-meta">
+            {authorNames.length > 0 && <p className="card-authors"><UserRound size="var(--space-4)" aria-hidden="true" /><i className="sr-only">作者：</i>{authorNames.join('、')}</p>}
+            {tagNames.length > 0 && <Tokens labels={tagNames} />}
+          </footer>}
+        </section>}
       </section>
     </article>
   );
 }
 
-export function EntryPanel({ id, scope, currentList, authors, tags, canEdit, onClose, onChanged, onCreated }: Lookups & {
+function DetailCover({ entry }: { entry: Entry }) {
+  const [failed, setFailed] = useState(false);
+  const cover = entry.attachments.find(file => file.id === entry.cover_attachment_id);
+  return cover && !failed
+    ? <img src={`${attachmentPath(cover.id)}/preview`} alt={`封面：${cover.name}`} decoding="async" onError={() => setFailed(true)} />
+    : <p className="entry-view-placeholder">{failed ? '封面无法显示' : '未设置封面'}</p>;
+}
+
+export function EntryPanel({ id, scope, currentList, authors, tags, canEdit, previousId, nextId, onNavigate, onClose, onChanged, onCreated, onMovedToTrash }: Lookups & {
   id?: number; scope: Collection; currentList?: number; canEdit: boolean; onClose: () => void;
-  onChanged: () => void; onCreated: (id: number) => void;
+  previousId?: number; nextId?: number; onNavigate: (id: number) => void;
+  onChanged: () => void; onCreated: (id: number) => void; onMovedToTrash: (entry: Entry) => void;
 }) {
-  const [editing, setEditing] = useState(id === undefined);
+  const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const record = useResource<Entry>(id === undefined ? undefined : entryPath(id));
   const recordList = useMemo(() => record.value ? [record.value] : undefined, [record.value]);
   useGitHubRefresh(editing || record.error ? undefined : recordList, record.reload);
   const job = useJob();
-  if (editing) return (
+  if (id === undefined || editing) return (
     <EntryEditor existing={record.value} scope={scope} currentList={currentList} tags={tags} authors={authors} onChanged={onChanged}
       onDone={entry => {
         if (id === undefined) onCreated(entry.id);
@@ -98,8 +109,24 @@ export function EntryPanel({ id, scope, currentList, authors, tags, canEdit, onC
       }} />
   );
   const entry = record.value;
+  function step(target?: number) {
+    if (target === undefined || job.busy || confirm) return;
+    job.setError('');
+    onNavigate(target);
+  }
+  const stage = <section className="entry-view-stage" aria-label="条目封面与切换">
+    <Button type="button" label="上一条" title="上一条" isIconOnly variant="secondary" size="lg"
+      isDisabled={previousId === undefined || job.busy || confirm} className="catalog-icon-button entry-view-arrow"
+      icon={<ChevronLeft size="1.25rem" aria-hidden="true" />} onClick={() => step(previousId)} />
+    <figure className="entry-view-cover">{entry && <DetailCover key={entry.cover_attachment_id} entry={entry} />}</figure>
+    <Button type="button" label="下一条" title="下一条" isIconOnly variant="secondary" size="lg"
+      isDisabled={nextId === undefined || job.busy || confirm} className="catalog-icon-button entry-view-arrow"
+      icon={<ChevronRight size="1.25rem" aria-hidden="true" />} onClick={() => step(nextId)} />
+    <p className="sr-only" role="status">{entry?.title}</p>
+  </section>;
   return (
-    <Panel title={entry?.title ?? '条目详情'} subtitle={entry?.subtitle} eyebrow={`${scope.name}${entry ? ` · ${typeLabel[entry.card_type]}` : ''}`} drawer onClose={onClose} busy={job.busy}>
+    <Panel title={entry?.title ?? '条目详情'} subtitle={entry?.subtitle} eyebrow={`${scope.name}${entry ? ` · ${typeLabel[entry.card_type]}` : ''}`}
+      preview={{ entryId: id, stage }} onClose={onClose} busy={job.busy}>
       <section className="panel-body detail">
         <Problem message={record.error} retry={record.reload} />
         <Problem message={job.error} />
@@ -135,9 +162,9 @@ export function EntryPanel({ id, scope, currentList, authors, tags, canEdit, onC
           </section>}
           {entry.github.length > 0 && <section className="detail-section"><h3>GitHub 仓库</h3><RepoList repos={entry.github} /></section>}
           <AttachmentList attachments={entry.attachments} coverId={entry.cover_attachment_id} />
-          {confirm && <Confirmation question={`永久删除「${entry.title}」及其附件？`} busy={job.busy} onCancel={() => setConfirm(false)}
-            onConfirm={() => void job.run(async () => { await remove(entryPath(entry.id)); onChanged(); onClose(); })} />}
-          {!confirm && <footer className="actions"><Button type="button" label="删除条目" variant="ghost" className="danger-text" onClick={() => setConfirm(true)} /></footer>}
+          {confirm && <Confirmation toTrash question={`将「${entry.title}」移入回收站？附件会保留，条目可以恢复。`} busy={job.busy} onCancel={() => setConfirm(false)}
+            onConfirm={() => void job.run(async () => { await remove(entryPath(entry.id)); onMovedToTrash(entry); })} />}
+          {!confirm && <footer className="actions"><Button type="button" label="移入回收站" variant="ghost" onClick={() => setConfirm(true)} /></footer>}
         </>}
       </section>
     </Panel>

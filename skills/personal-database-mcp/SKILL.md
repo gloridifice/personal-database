@@ -38,6 +38,6 @@ Use `PERSONAL_DATABASE_MCP_READ_TOKEN` or `PERSONAL_DATABASE_MCP_DELETE_TOKEN` i
 
 ## Confirm deletions
 
-Call `preview_delete` first, for example `{ "target": { "kind": "collection", "id": 7 } }`. Valid kinds are `collection`, `list`, `entry`, `tag`, `author`, and `attachment`. Tell the user which record would be deleted and summarize the returned counts, including any entries or files that would be permanently removed, unlinked, or have their covers cleared. A referenced author cannot be deleted. Do not remove those references on your own.
+Call `preview_delete` first, for example `{ "target": { "kind": "collection", "id": 7 } }`. Valid kinds are `collection`, `list`, `entry`, `tag`, `author`, and `attachment`. Check `preview.action` and summarize the affected records and files before asking for approval. `move_to_trash` hides a collection, list, or entry without deleting records or files; only the Web recycle bin can restore or permanently delete these items. `permanent` applies to tags, authors, and attachments. A referenced author cannot be deleted, including when the references are in the recycle bin. Do not remove those references on your own.
 
 Ask for explicit approval of that preview before calling `delete_object` with the returned `confirmation`. A ticket is not user approval. If the response is blocked, the ticket expires, or the affected records change, do not reuse the ticket. Preview again and show any new impact before requesting confirmation.

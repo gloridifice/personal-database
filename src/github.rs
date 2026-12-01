@@ -286,7 +286,8 @@ async fn refresh_batch(db: &SqlitePool, client: &Client) -> Result<usize, sqlx::
         "SELECT r.owner, r.repo FROM github_repos r
         WHERE r.next_attempt_at <= unixepoch()
           AND NOT EXISTS (SELECT 1 FROM github_rate_limit WHERE retry_at > unixepoch())
-          AND EXISTS (SELECT 1 FROM entry_github g WHERE g.owner = r.owner AND g.repo = r.repo)
+          AND EXISTS (SELECT 1 FROM entry_github g JOIN active_entries e ON e.id = g.entry_id
+                      WHERE g.owner = r.owner AND g.repo = r.repo)
         ORDER BY r.next_attempt_at, r.owner, r.repo LIMIT ?",
     )
     .bind(PARALLEL as i64)

@@ -288,6 +288,7 @@ async fn patch_and_delete_observe_web_changes_to_the_same_library() {
 
     let target = json!({"target":{"kind":"collection","id":collection_id}});
     let preview = server.tool(DELETE, "preview_delete", target.clone()).await;
+    assert_eq!(preview["preview"]["action"], "move_to_trash");
     assert_eq!(preview["preview"]["effects"]["entries"]["count"], 2);
     // Swap an affected ID without changing the count. A count-only check would wrongly delete the replacement.
     assert_eq!(
@@ -445,6 +446,14 @@ async fn attachment_transfers_preserve_bytes_and_enforce_ticket_and_size() {
         .tool(READ, "list_attachments", json!({"id":entry_id}))
         .await;
     assert_eq!(items["items"].as_array().unwrap().len(), 2);
+    // Issue a valid ticket before the move. Redemption must recheck visibility.
+    let pending_download = server
+        .tool(
+            READ,
+            "prepare_attachment_download",
+            json!({"id":attachment}),
+        )
+        .await;
 
     let preview = server
         .tool(
@@ -462,9 +471,26 @@ async fn attachment_transfers_preserve_bytes_and_enforce_ticket_and_size() {
         )
         .await;
     assert_eq!(
+        server
+            .transfer(Method::GET, READ, &pending_download)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    server
+        .tool_error(
+            READ,
+            "list_attachments",
+            json!({"id":entry_id}),
+            "not_found",
+        )
+        .await;
+    assert_eq!(
         std::fs::read_dir(server.data.path().join("attachments"))
             .unwrap()
             .count(),
-        0
+        2
     );
 }

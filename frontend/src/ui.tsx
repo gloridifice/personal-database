@@ -2,7 +2,7 @@ import { Button } from '@astryxdesign/core';
 import { AlertCircle, X } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { EASE_OUT, SPRING_PANEL } from '../vendor/motion-ui/ease';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { read, reason, type Repo } from './api';
 
 export function useResource<T>(path?: string) {
@@ -63,11 +63,16 @@ export function Problem({ message, retry }: { message?: string; retry?: () => vo
   );
 }
 
-export function Panel({ title, subtitle, eyebrow, children, busy, drawer, onClose }: {
-  title: string; subtitle?: string; eyebrow?: string; children: ReactNode; busy?: boolean; drawer?: boolean; onClose: () => void;
+export function Panel({ title, subtitle, eyebrow, children, busy, drawer, alert, preview, onClose }: {
+  title: string; subtitle?: string; eyebrow?: string; children: ReactNode;
+  busy?: boolean; drawer?: boolean; alert?: boolean;
+  preview?: { entryId: number; stage: ReactNode }; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const detailScroll = useRef<HTMLElement>(null);
+  const startedOnBackdrop = useRef(false);
   const heading = useId();
+  const description = useId();
   const reduced = useReducedMotion();
   // Keep the Drawer spring and scroll lock; let the native dialog own focus
   // and Escape. No exit presence: attachment viewers disappear on close.
@@ -75,28 +80,53 @@ export function Panel({ title, subtitle, eyebrow, children, busy, drawer, onClos
     const node = dialog.current!;
     const previous = document.body.style.overflow;
     node.showModal();
+    node.querySelector<HTMLElement>('[data-initial-focus]')?.focus({ preventScroll: true });
     document.body.style.overflow = 'hidden';
     return () => { node.close(); document.body.style.overflow = previous; };
   }, []);
-  useEffect(() => {
-    const node = dialog.current;
+  const scrollKey = preview?.entryId ?? title;
+  useLayoutEffect(() => {
+    const node = detailScroll.current ?? dialog.current;
     if (node) node.scrollTop = 0;
-  }, [title]);
+  }, [scrollKey]);
+  const content = <>
+    <header className="panel-head">
+      <hgroup>
+        {eyebrow && <p className="panel-eyebrow">{eyebrow}</p>}
+        <h2 id={heading}>{title}</h2>
+        {subtitle && <p id={description}>{subtitle}</p>}
+      </hgroup>
+      <Button type="button" label="关闭面板" aria-label="关闭面板" isIconOnly variant="ghost" size="sm" icon={<X size="1.125rem" />}
+        data-initial-focus={preview ? '' : undefined} isDisabled={busy} onClick={onClose} />
+    </header>
+    {children}
+  </>;
+  const dismissOnEscape = (event: SyntheticEvent<HTMLDialogElement>) => {
+    event.preventDefault(); if (!busy) onClose();
+  };
+  if (preview) return (
+    <dialog ref={dialog} className="entry-view" aria-labelledby={heading} aria-describedby={subtitle ? description : undefined}
+      onCancel={dismissOnEscape}
+      onPointerDown={event => { startedOnBackdrop.current = event.target === event.currentTarget; }}
+      onClick={event => {
+        if (!busy && startedOnBackdrop.current && event.target === event.currentTarget) onClose();
+        startedOnBackdrop.current = false;
+      }}>
+      {preview.stage}
+      <motion.section ref={detailScroll} className="panel panel-drawer entry-view-details"
+        initial={reduced ? false : { x: '100%' }} animate={{ x: '0%' }} transition={reduced ? { duration: 0 } : SPRING_PANEL}>
+        {content}
+      </motion.section>
+    </dialog>
+  );
   return (
     <motion.dialog ref={dialog}
       initial={reduced ? false : drawer ? { x: '100%' } : { opacity: 0 }}
       animate={drawer ? { x: '0%' } : { opacity: 1 }}
-      transition={reduced ? { duration: 0 } : drawer ? SPRING_PANEL : { duration: .16, ease: EASE_OUT }} className={drawer ? 'panel panel-drawer' : 'panel'} aria-labelledby={heading}
-      onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-      <header className="panel-head">
-        <hgroup>
-          {eyebrow && <p className="panel-eyebrow">{eyebrow}</p>}
-          <h2 id={heading}>{title}</h2>
-          {subtitle && <p>{subtitle}</p>}
-        </hgroup>
-        <Button type="button" label="关闭面板" aria-label="关闭面板" isIconOnly variant="ghost" size="sm" icon={<X size="1.125rem" />} isDisabled={busy} onClick={onClose} />
-      </header>
-      {children}
+      transition={reduced ? { duration: 0 } : drawer ? SPRING_PANEL : { duration: .16, ease: EASE_OUT }} className={drawer ? 'panel panel-drawer' : 'panel'}
+      role={alert ? 'alertdialog' : undefined} aria-labelledby={heading} aria-describedby={subtitle ? description : undefined}
+      onCancel={dismissOnEscape}>
+      {content}
     </motion.dialog>
   );
 }
@@ -105,15 +135,15 @@ export function Field({ label, children, description }: { label: string; childre
   return <section className="field"><label><strong>{label}</strong>{children}</label>{description && <small>{description}</small>}</section>;
 }
 
-export function Confirmation({ question, onConfirm, onCancel, busy }: {
-  question: string; onConfirm: () => void; onCancel: () => void; busy: boolean;
+export function Confirmation({ question, onConfirm, onCancel, busy, toTrash }: {
+  question: string; onConfirm: () => void; onCancel: () => void; busy: boolean; toTrash?: boolean;
 }) {
   return (
-    <aside className="confirm">
+    <aside className="confirm" data-reversible={toTrash || undefined}>
       <p>{question}</p>
       <footer className="actions">
-        <Button type="button" label="取消删除" variant="secondary" isDisabled={busy} onClick={onCancel} />
-        <Button type="button" label="确认删除" variant="destructive" isLoading={busy} onClick={onConfirm} />
+        <Button type="button" label={toTrash ? '取消' : '取消删除'} variant="secondary" isDisabled={busy} onClick={onCancel} />
+        <Button type="button" label={toTrash ? '确认移入回收站' : '确认删除'} variant={toTrash ? 'primary' : 'destructive'} isLoading={busy} onClick={onConfirm} />
       </footer>
     </aside>
   );

@@ -4,6 +4,7 @@ mod github;
 mod library;
 mod mcp;
 mod store;
+mod trash;
 
 use std::{env, net::SocketAddr, path::PathBuf, sync::Arc};
 
@@ -31,6 +32,7 @@ impl App {
                 "/api",
                 api::routes()
                     .merge(attachments::routes())
+                    .merge(trash::routes())
                     .fallback(api::not_found)
                     .method_not_allowed_fallback(api::method_not_allowed),
             )

@@ -37,6 +37,20 @@ export interface Entry extends EntryInput {
   github: Repo[];
 }
 
+export type TrashKind = 'collection' | 'list' | 'entry';
+export interface TrashItem extends Named {
+  kind: TrashKind;
+  collection_name: string | null;
+  trashed_at: number;
+  revision: string;
+}
+export interface PurgePreview {
+  confirmation: string;
+  preview: { object: TrashItem; effects: Record<string, { count: number }> };
+}
+export const trashPath = '/api/trash';
+export const trashItemPath = ({ kind, id }: TrashItem) => `${trashPath}/${kind}/${id}`;
+
 export const collection = (id: number) => `/api/collections/${id}`;
 export const entryPath = (id: number) => `/api/entries/${id}`;
 export const attachmentPath = (id: number) => `/api/attachments/${id}`;
@@ -44,6 +58,9 @@ export const authorPath = (id: string) => `/api/authors/${encodeURIComponent(id)
 
 export function reason(error: unknown) {
   return error instanceof Error ? error.message : '操作失败，请重试。';
+}
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
 }
 export async function response(path: string, init?: RequestInit): Promise<Response> {
   let result: Response;
@@ -55,7 +72,7 @@ export async function response(path: string, init?: RequestInit): Promise<Respon
   }
   if (!result.ok) {
     const body: { error?: string } | null = await result.json().catch(() => null);
-    throw new Error(body?.error || `请求失败（HTTP ${result.status}）。`);
+    throw new ApiError(body?.error || `请求失败（HTTP ${result.status}）。`, result.status);
   }
   return result;
 }
@@ -63,9 +80,10 @@ export async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response(path, { signal })).json();
 }
 export async function write<T>(path: string, method: 'POST' | 'PUT', body: object): Promise<T> {
-  return (await response(path, {
-    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })).json();
+  return (await sendJson(path, method, body)).json();
+}
+export function sendJson(path: string, method: 'POST' | 'PUT', body: object) {
+  return response(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 export async function remove(path: string) {
   await response(path, { method: 'DELETE' });

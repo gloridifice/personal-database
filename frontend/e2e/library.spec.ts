@@ -8,8 +8,17 @@ const button = (target: Page | Locator, name: string) => target.getByRole('butto
 const card = (page: Page, title: string) => page.getByRole('article', { name: title, exact: true });
 const group = (page: Page, name: string) => page.getByRole('navigation').getByRole('region', { name, exact: true });
 
+async function collectionAction(page: Page, name: string, action: '编辑合集' | '标签管理' | '新建列表') {
+  const row = group(page, name);
+  await row.getByText(name, { exact: true }).hover();
+  await button(row, `${action}：${name}`).click();
+}
+
 async function nameRecord(page: Page, action: string, field: string, name: string) {
   await button(page, action).first().click();
+  await saveName(page, field, name);
+}
+async function saveName(page: Page, field: string, name: string) {
   await dialog(page).getByLabel(field, { exact: true }).fill(name);
   await button(dialog(page), '保存').click();
   await expect(dialog(page)).toHaveCount(0);
@@ -18,8 +27,8 @@ async function dismiss(page: Page) {
   await button(dialog(page), '关闭面板').click();
   await expect(dialog(page)).toHaveCount(0);
 }
-async function addTag(page: Page, name: string, alias?: string) {
-  await button(page, '标签管理').click();
+async function addTag(page: Page, collection: string, name: string, alias?: string) {
+  await collectionAction(page, collection, '标签管理');
   await button(dialog(page), '新建标签').click();
   await dialog(page).getByLabel('标签名称').fill(name);
   if (alias) {
@@ -55,12 +64,15 @@ test('organizations, scoped aliases, global authors and GitHub status from the r
   await page.goto(library.origin);
   await expect(page.getByText('从第一个合集开始')).toBeVisible();
   await nameRecord(page, '新建合集', '合集名称', '研究资料');
-  await nameRecord(page, '新建列表', '列表名称', '待读');
-  await nameRecord(page, '新建列表', '列表名称', '参考');
+  await collectionAction(page, '研究资料', '新建列表');
+  await saveName(page, '列表名称', '待读');
+  await collectionAction(page, '研究资料', '新建列表');
+  await saveName(page, '列表名称', '参考');
   await nameRecord(page, '编辑列表', '列表名称', '日后参考');
-  await nameRecord(page, '编辑合集', '合集名称', '研究与笔记');
+  await collectionAction(page, '研究资料', '编辑合集');
+  await saveName(page, '合集名称', '研究与笔记');
   await expect(button(group(page, '研究与笔记'), '日后参考')).toHaveAttribute('aria-current', 'page');
-  await addTag(page, 'graphics', '图形学');
+  await addTag(page, '研究与笔记', 'graphics', '图形学');
 
   await button(page, '作者管理').click();
   await button(dialog(page), '新建作者').click();
@@ -101,8 +113,9 @@ test('organizations, scoped aliases, global authors and GitHub status from the r
   await search(page, 'graphics');
   await expect(card(page, '实时渲染导论')).toBeVisible();
   await nameRecord(page, '新建合集', '合集名称', '绘图归档');
-  await nameRecord(page, '新建列表', '列表名称', '仅在绘图归档');
-  await addTag(page, 'graphics', '渲染');
+  await collectionAction(page, '绘图归档', '新建列表');
+  await saveName(page, '列表名称', '仅在绘图归档');
+  await addTag(page, '绘图归档', 'graphics', '渲染');
   await beginEntry(page, '画布收集');
   await expect(dialog(page).getByRole('checkbox', { name: '待读', exact: true })).toHaveCount(0);
   await expect(dialog(page).getByRole('checkbox', { name: 'graphics', exact: true })).toHaveCount(1);
@@ -115,6 +128,22 @@ test('organizations, scoped aliases, global authors and GitHub status from the r
   await search(page, '渲染');
   await expect(card(page, '画布收集')).toBeVisible();
 
+  // A collapsed, non-current collection can be managed without changing the filtered list.
+  const otherGroup = button(group(page, '研究与笔记'), '研究与笔记');
+  const otherTitle = otherGroup.getByText('研究与笔记', { exact: true });
+  await otherTitle.click();
+  await collectionAction(page, '研究与笔记', '标签管理');
+  await expect(dialog(page).getByText('zh-CN · 图形学', { exact: true })).toBeVisible();
+  await expect(dialog(page).getByText('zh-CN · 渲染', { exact: true })).toHaveCount(0);
+  await dismiss(page);
+  await collectionAction(page, '研究与笔记', '编辑合集');
+  await expect(dialog(page).getByLabel('合集名称')).toHaveValue('研究与笔记');
+  await dismiss(page);
+  await expect(otherGroup).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('仅在绘图归档');
+  await expect(page.getByRole('searchbox')).toHaveValue('渲染');
+  await otherTitle.click();
+
   await button(page, '作者管理').click();
   await button(dialog(page), '编辑作者 林云').click();
   await expect(dialog(page).getByLabel('作者 ID')).toHaveValue('lin_yun');
@@ -123,13 +152,14 @@ test('organizations, scoped aliases, global authors and GitHub status from the r
   await button(dialog(page), '保存').click();
   await expect(button(dialog(page), '编辑作者 林云（新版）')).toBeVisible();
   await dismiss(page);
+  await button(page, '显示常规卡片作者').click();
   await expect(card(page, '画布收集').getByText('林云（新版）')).toBeVisible();
 
   await button(group(page, '研究与笔记'), '待读').click();
   await expect(card(page, '实时渲染导论').getByText('林云（新版）')).toBeVisible();
   await button(page, '编辑列表').click();
-  await button(dialog(page), '删除列表').click();
-  await button(dialog(page), '确认删除').click();
+  await button(dialog(page), '移入回收站').click();
+  await button(dialog(page), '确认移入回收站').click();
   await expect(button(group(page, '研究与笔记'), '待读')).toHaveCount(0);
   await button(group(page, '研究与笔记'), '日后参考').click();
   await editEntry(page, '实时渲染导论');
@@ -141,15 +171,96 @@ test('organizations, scoped aliases, global authors and GitHub status from the r
   await button(group(page, '研究与笔记'), '全部条目').click();
   await expect(card(page, '实时渲染导论')).toBeVisible();
 
-  await button(group(page, '绘图归档'), '全部条目').click();
-  await button(page, '编辑合集').click();
-  await button(dialog(page), '删除合集').click();
-  await button(dialog(page), '取消删除').click();
+  await collectionAction(page, '绘图归档', '编辑合集');
+  await button(dialog(page), '移入回收站').click();
+  await button(dialog(page), '取消').click();
   await expect(dialog(page)).toHaveAccessibleName('编辑合集');
-  await button(dialog(page), '删除合集').click();
-  await button(dialog(page), '确认删除').click();
+  await button(dialog(page), '移入回收站').click();
+  await button(dialog(page), '确认移入回收站').click();
   await expect(group(page, '绘图归档')).toHaveCount(0);
+  await expect(button(group(page, '研究与笔记'), '全部条目')).toHaveAttribute('aria-current', 'page');
   await expect(card(page, '实时渲染导论')).toBeVisible();
+});
+
+test('sidebar list actions target their row without navigating until a new list is saved', async ({ page, request, library }) => {
+  const api = `${library.origin}/api`;
+  for (const [collection, list] of [['当前合集', '当前列表'], ['另一合集', '待编辑列表']]) {
+    const result = await request.post(`${api}/collections`, { data: { name: collection }, failOnStatusCode: true });
+    const { id } = await result.json();
+    await request.post(`${api}/collections/${id}/lists`, { data: { name: list }, failOnStatusCode: true });
+  }
+  await page.goto(library.origin);
+  await button(group(page, '当前合集'), '当前列表').click();
+  await search(page, '保留搜索');
+  const main = page.getByRole('main');
+  const currentTitle = main.getByRole('heading', { level: 1 });
+  await expect(button(main, '新建列表')).toHaveCount(0);
+  await expect(button(main, '编辑列表')).toBeVisible();
+  const other = group(page, '另一合集');
+  const edit = button(other, '编辑列表：待编辑列表');
+  const editVisible = () => edit.evaluate(el => el.checkVisibility({ checkOpacity: true }));
+  await expect.poll(editVisible).toBe(false);
+  await button(other, '待编辑列表').hover();
+  await expect.poll(editVisible).toBe(true);
+  await edit.click();
+  await expect(dialog(page).getByLabel('列表名称')).toHaveValue('待编辑列表');
+  await saveName(page, '列表名称', '已改名列表');
+  await expect(button(other, '已改名列表')).toBeVisible();
+  await expect(currentTitle).toHaveText('当前列表');
+  await expect(page.getByRole('searchbox')).toHaveValue('保留搜索');
+
+  const disclosure = button(other, '另一合集');
+  await disclosure.getByText('另一合集', { exact: true }).click();
+  await collectionAction(page, '另一合集', '新建列表');
+  await dismiss(page);
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await expect(currentTitle).toHaveText('当前列表');
+  await expect(page.getByRole('searchbox')).toHaveValue('保留搜索');
+  await collectionAction(page, '另一合集', '新建列表');
+  await saveName(page, '列表名称', '新建的列表');
+  await expect(currentTitle).toHaveText('新建的列表');
+  await expect(button(other, '新建的列表')).toHaveAttribute('aria-current', 'page');
+  await expect(button(other, '编辑列表：全部条目')).toHaveCount(0);
+});
+
+test('recycle bin separates restore from explicit permanent deletion and returns focus', async ({ page, library }) => {
+  await page.goto(library.origin);
+  await nameRecord(page, '新建合集', '合集名称', '回收测试');
+  await beginEntry(page, '归档笔记');
+  await saveEntry(page, '归档笔记');
+  await button(dialog(page), '移入回收站').click();
+  await button(dialog(page), '确认移入回收站').click();
+  await button(page, '查看回收站').click();
+  const heading = page.getByRole('heading', { name: '回收站', exact: true });
+  await expect(button(page, '回收站')).toHaveAttribute('aria-current', 'page');
+  const search = page.getByRole('searchbox', { name: '搜索回收站' });
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeFocused();
+  await search.fill('不匹配');
+  await expect(page.getByText('没有匹配的项目')).toBeVisible();
+  await button(page, '清空搜索').click();
+  await expect(search).toBeFocused();
+  const purge = button(page, '永久删除 归档笔记');
+  await purge.click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(button(confirm, '取消')).toBeFocused();
+  await expect(confirm.getByText('将永久删除此条目及其 0 个附件。')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(purge).toBeFocused();
+  await button(page, '恢复 归档笔记').click();
+  await expect(heading).toBeFocused();
+  await expect(page.getByText('回收站为空')).toBeVisible();
+  await button(page, '返回资料库').click();
+  await button(card(page, '归档笔记'), '归档笔记').click();
+  await button(dialog(page), '移入回收站').click();
+  await button(dialog(page), '确认移入回收站').click();
+  await button(page, '回收站').click();
+  await purge.click();
+  await button(confirm, '永久删除').click();
+  await expect(page.getByText('已永久删除「归档笔记」。')).toBeVisible();
+  await expect(heading).toBeFocused();
+  await expect(page.getByText('回收站为空')).toBeVisible();
 });
 
 test('an optional subtitle has its own smaller line and can be found, edited and cleared', async ({ page, library }) => {
@@ -190,15 +301,15 @@ test('an optional subtitle has its own smaller line and can be found, edited and
   await expect(caption).toHaveCount(0);
 });
 
-const portrait = async (page: Page) => Buffer.from(await page.evaluate(() => {
+const coverPng = async (page: Page, width: number, height: number) => Buffer.from(await page.evaluate(({ width, height }) => {
   const canvas = document.createElement('canvas');
-  canvas.width = 120;
-  canvas.height = 300;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#404040'; ctx.fillRect(0, 0, 120, 300);
-  ctx.fillStyle = '#d4d4d4'; ctx.fillRect(0, 0, 120, 55); ctx.fillRect(0, 245, 120, 55);
+  ctx.fillStyle = '#404040'; ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#d4d4d4'; ctx.fillRect(0, 0, width, height / 5); ctx.fillRect(0, height * 4 / 5, width, height / 5);
   return canvas.toDataURL('image/png').split(',')[1]!;
-}), 'base64');
+}, { width, height }), 'base64');
 
 function wave() {
   const file = Buffer.alloc(44 + 2400, 128);
@@ -212,6 +323,149 @@ function wave() {
   return file;
 }
 
+test('the author toggle changes only regular cards and resets on reload', async ({ page, request, library }) => {
+  async function post(path: string, data: object) {
+    const response = await request.post(`${library.origin}/api${path}`, { data, failOnStatusCode: true });
+    return response.json();
+  }
+  const { id } = await post('/collections', { name: '卡片展示' });
+  const { id: listId } = await post(`/collections/${id}/lists`, { name: '作者样本' });
+  await post('/authors', { id: 'lin_yun', name: '林云', url: '' });
+  for (const [title, card_type] of [['常规摘录', 'regular'], ['插画摘录', 'illustration']]) {
+    await post(`/collections/${id}/entries`, {
+      title, card_type, description: '样例简介。', author_ids: ['lin_yun'], list_ids: [listId], tag_ids: [], links: [],
+    });
+  }
+
+  await page.goto(library.origin);
+  const regular = card(page, '常规摘录');
+  const regularAuthor = regular.getByText('林云');
+  const artAuthor = card(page, '插画摘录').getByText('林云');
+  const tools = page.getByRole('complementary', { name: '列表视图工具' });
+  const toggle = button(tools, '显示常规卡片作者');
+  await expect(regular).toBeVisible();
+  await expect(artAuthor).toBeVisible();
+  await expect(regularAuthor).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await button(regular, '常规摘录').click();
+  await expect(dialog(page).getByText('林云', { exact: true })).toBeVisible();
+  await dismiss(page);
+
+  await toggle.focus();
+  await toggle.press('Space');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(regularAuthor).toBeVisible();
+  await expect(artAuthor).toBeVisible();
+  await expect(button(tools, '显示简介')).toHaveAttribute('aria-pressed', 'false');
+  await button(group(page, '卡片展示'), '作者样本').click();
+  await search(page, '摘录');
+  await expect(page.getByRole('heading', { name: '搜索结果' })).toBeVisible();
+  await expect(regularAuthor).toBeVisible();
+
+  await toggle.click();
+  await expect(regularAuthor).toBeHidden();
+  await expect(artAuthor).toBeVisible();
+  await toggle.click();
+  await expect(regularAuthor).toBeVisible();
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(regular).toBeVisible();
+  await expect(regularAuthor).toBeHidden();
+  await expect(artAuthor).toBeVisible();
+});
+
+test('detail navigation stays in the filtered list with stationary desktop and narrow controls', async ({ page, request, library }) => {
+  async function post(path: string, data: object | Buffer) {
+    const response = await request.post(`${library.origin}/api${path}`, { data, failOnStatusCode: true });
+    return response.json();
+  }
+  const { id } = await post('/collections', { name: '封面浏览' });
+  const { id: listId } = await post(`/collections/${id}/lists`, { name: '选集' });
+  async function add(title: string, lists: number[], cover?: { name: string; width: number; height: number }) {
+    const entry = await post(`/collections/${id}/entries`, {
+      title, card_type: cover && cover.height > cover.width ? 'illustration' : 'regular',
+      description: '独立滚动的详情。\n'.repeat(70), list_ids: lists, author_ids: [], tag_ids: [], links: [],
+    });
+    if (cover) {
+      const png = await coverPng(page, cover.width, cover.height);
+      const file = await post(`/entries/${entry.id}/attachments?name=${cover.name}`, png);
+      await request.put(`${library.origin}/api/entries/${entry.id}/cover`, { data: { attachment_id: file.id }, failOnStatusCode: true });
+    }
+  }
+  await add('样本竖图', [listId], { name: 'tall.png', width: 400, height: 1600 });
+  await add('不匹配搜索', [listId]);
+  await add('样本不在列表', []);
+  await add('样本无封面', [listId]);
+  await add('样本横图', [listId], { name: 'wide.png', width: 1600, height: 400 });
+  await page.goto(library.origin);
+  await button(group(page, '封面浏览'), '选集').click();
+  await search(page, '样本');
+  await expect(page.getByRole('heading', { name: '搜索结果' })).toBeVisible();
+  await expect(card(page, '不匹配搜索')).toHaveCount(0);
+  const trigger = button(card(page, '样本竖图'), '样本竖图');
+  await trigger.click();
+  const detail = dialog(page);
+  const previous = button(detail, '上一条');
+  const next = button(detail, '下一条');
+  const positions = () => Promise.all([previous.boundingBox(), next.boundingBox()]);
+  const lastAction = button(detail, '移入回收站');
+  const heading = (title: string) => detail.getByRole('heading', { name: title, exact: true });
+  const tall = detail.getByRole('img', { name: '封面：tall.png' });
+  const wide = detail.getByRole('img', { name: '封面：wide.png' });
+  await expect(tall).toBeVisible();
+  const fixed = await positions();
+  const tallBox = (await tall.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(tallBox.height).toBeLessThanOrEqual(viewport.height);
+  expect(Math.abs(tallBox.width / tallBox.height - .25)).toBeLessThan(.01);
+  expect(tallBox.x + tallBox.width).toBeLessThan((await heading('样本竖图').boundingBox())!.x);
+  await expect(previous).toBeDisabled();
+  await tall.click();
+  await expect(detail).toHaveAccessibleName('样本竖图');
+  await lastAction.scrollIntoViewIfNeeded();
+  expect(await positions()).toEqual(fixed);
+
+  // Reuse the same pointer coordinates even when no cover is shown.
+  const [left, right] = fixed;
+  const clickCenter = (box: NonNullable<typeof right>) => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await clickCenter(right!);
+  await expect(detail).toHaveAccessibleName('样本无封面');
+  await expect(detail.getByText('未设置封面')).toBeVisible();
+  expect(await positions()).toEqual(fixed);
+  await clickCenter(right!);
+  await expect(detail).toHaveAccessibleName('样本横图');
+  await expect(wide).toBeVisible();
+  expect(await positions()).toEqual(fixed);
+  await expect(next).toBeDisabled();
+  await clickCenter(right!);
+  await expect(detail).toHaveAccessibleName('样本横图');
+  await clickCenter(left!);
+  await expect(detail).toHaveAccessibleName('样本无封面');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrow = await positions();
+  await previous.press('Enter');
+  await expect(tall).toBeVisible();
+  const stackedCover = (await tall.boundingBox())!;
+  expect(stackedCover.y + stackedCover.height).toBeLessThan((await heading('样本竖图').boundingBox())!.y);
+  await lastAction.scrollIntoViewIfNeeded();
+  expect(await positions()).toEqual(narrow);
+  await page.keyboard.press('Escape');
+  await expect(detail).toHaveCount(0);
+
+  await page.setViewportSize(viewport);
+  await trigger.scrollIntoViewIfNeeded();
+  const scrollY = await page.evaluate(() => window.scrollY);
+  expect(scrollY).toBeGreaterThan(0);
+  await trigger.click();
+  await expect(tall).toBeVisible();
+  await page.mouse.click(8, 20);
+  await expect(detail).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole('searchbox')).toHaveValue('样本');
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+});
+
 // An end-to-end assertion on computed browser geometry and the observable wire;
 // it fails even if metadata is correct but a viewer mounts early or CSS stretches/crops a card.
 test('fixed card widths, portrait covers, lazy preview and original downloads survive restart', async ({ page, library }) => {
@@ -222,8 +476,9 @@ test('fixed card widths, portrait covers, lazy preview and original downloads su
   });
   await page.goto(library.origin);
   await nameRecord(page, '新建合集', '合集名称', '媒体实验');
-  await nameRecord(page, '新建列表', '列表名称', '两种卡片');
-  const png = await portrait(page);
+  await collectionAction(page, '媒体实验', '新建列表');
+  await saveName(page, '列表名称', '两种卡片');
+  const png = await coverPng(page, 120, 300);
   const long = '保留完整的底部信息。'.repeat(13) + '这句在简介最后一行，不应被截断。';
   const note = '从 SQLite 留存的文本\n<iframe>只是普通字节</iframe>';
   const unknowns = ['原始数据.bin', '样例.docx', '工程.psd'];
@@ -282,18 +537,26 @@ test('fixed card widths, portrait covers, lazy preview and original downloads su
   const artImage = (await illustrationCover.boundingBox())!;
   expect(normalImage.height).toBeLessThan(200);
   expect(Math.abs(artImage.height / artImage.width - 300 / 120)).toBeLessThan(.01);
-  await expect(illustration).not.toContainText(artDescription);
+  const descriptions = button(page, '显示简介');
   const complete = regular.getByText(long, { exact: true });
+  const caption = illustration.getByText(artDescription, { exact: true });
+  await expect(descriptions).toHaveAttribute('aria-pressed', 'false');
+  await expect(complete).toHaveCount(0);
+  await expect(caption).toHaveCount(0);
+  await descriptions.click();
   await expect(complete).toBeVisible();
+  await expect(caption).toBeVisible();
   expect(await complete.evaluate(el => el.clientHeight >= el.scrollHeight && el.clientWidth >= el.scrollWidth)).toBe(true);
-  expect((await complete.boundingBox())!.y + (await complete.boundingBox())!.height).toBeLessThan(normal.y + normal.height);
+  const [textBox, cardBox] = await Promise.all([complete.boundingBox(), regular.boundingBox()]);
+  expect(textBox!.y + textBox!.height).toBeLessThan(cardBox!.y + cardBox!.height);
   const coverPaths = await Promise.all([regularCover, illustrationCover].map(cover => cover.getAttribute('src')));
   const otherGets = () => attachmentsSeen.filter(path => !coverPaths.includes(path));
   expect(otherGets()).toEqual([]);
 
   await button(regular, '常规长条目').click();
   await expect(dialog(page).getByText('说明.txt', { exact: true })).toBeVisible();
-  await expect(dialog(page).locator('iframe, audio, video, pre, img')).toHaveCount(0);
+  await expect(dialog(page).getByRole('img', { name: '封面：竖图.png' })).toBeVisible();
+  await expect(dialog(page).getByRole('region', { name: /^附件预览/ })).toHaveCount(0);
   expect(otherGets()).toEqual([]);
   const textPreview = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/preview') && !coverPaths.includes(new URL(request.url()).pathname));
   await button(dialog(page), '预览 说明.txt').click();
@@ -353,7 +616,8 @@ test('fixed card widths, portrait covers, lazy preview and original downloads su
   await button(page, '展开合集导航').click();
   await button(group(page, '媒体实验'), '全部条目').click();
   await expect(page.getByRole('navigation')).toHaveCount(0);
-  await expect(illustration).toBeVisible();
+  await expect(descriptions).toHaveAttribute('aria-pressed', 'true');
+  await expect(caption).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   if (process.env.PERSONAL_DATABASE_E2E_CAPTURE) {
     await page.screenshot({ path: join(process.env.PERSONAL_DATABASE_E2E_CAPTURE, 'frontend-narrow.png') });
@@ -361,4 +625,9 @@ test('fixed card widths, portrait covers, lazy preview and original downloads su
   await editEntry(page, '插画条目');
   await expect(dialog(page).getByLabel('卡片类型')).toHaveValue('illustration');
   expect(await dialog(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await page.reload();
+  await expect(descriptions).toHaveAttribute('aria-pressed', 'false');
+  await search(page, artDescription);
+  await expect(illustration).toBeVisible();
+  await expect(caption).toHaveCount(0);
 });

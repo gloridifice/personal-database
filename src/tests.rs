@@ -104,6 +104,36 @@ async fn delete(app: &Router, route: &str) {
     api(app, "DELETE", route, None, 204).await;
 }
 
+async fn restore_trashed(app: &Router, kind: &str, id: i64) {
+    let trash = get(app, "/api/trash").await;
+    let item = trash
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == kind && item["id"] == id)
+        .unwrap();
+    api(
+        app,
+        "POST",
+        &format!("/api/trash/{kind}/{id}/restore"),
+        Some(json!({"revision":item["revision"]})),
+        204,
+    )
+    .await;
+}
+
+async fn purge_trashed(app: &Router, path: &str) {
+    let preview = get(app, &format!("{path}/purge-preview")).await;
+    api(
+        app,
+        "POST",
+        &format!("{path}/purge"),
+        Some(json!({"confirmation":preview["confirmation"]})),
+        204,
+    )
+    .await;
+}
+
 fn id(value: &Value) -> i64 {
     value["id"].as_i64().unwrap()
 }
@@ -280,6 +310,20 @@ async fn scoped_relationships_aliases_and_global_authors_survive_restart() {
     assert_eq!(get(&app, &format!("{ra}?list_id={a2}")).await, json!([]));
     assert_eq!(get(&app, &ra).await, json!([unlisted]));
     assert_eq!(unlisted["description"], "存于图书馆");
+    api(
+        &app,
+        "POST",
+        &ra,
+        Some(json!({"title":"不能加入已回收列表","list_ids":[a1]})),
+        400,
+    )
+    .await;
+    restore_trashed(&app, "list", a1).await;
+    assert_eq!(get(&app, &format!("{ra}?list_id={a1}")).await[0]["id"], aid);
+    assert_eq!(get(&app, &route).await["list_ids"], json!([a1]));
+    delete(&app, &format!("/api/lists/{a1}")).await;
+    purge_trashed(&app, &format!("/api/trash/list/{a1}")).await;
+    assert_eq!(get(&app, &route).await["description"], "存于图书馆");
     put(
         &app,
         &format!("/api/tags/{t1}"),
@@ -297,7 +341,88 @@ async fn scoped_relationships_aliases_and_global_authors_survive_restart() {
     delete(&app, &format!("/api/collections/{b}")).await;
     api(&app, "GET", &rb, None, 404).await;
     api(&app, "GET", &format!("/api/entries/{}", id(&br)), None, 404).await;
+    api(&app, "DELETE", author_route, None, 409).await;
+    purge_trashed(&app, &format!("/api/trash/entry/{aid}")).await;
+    purge_trashed(&app, &format!("/api/trash/collection/{b}")).await;
     delete(&app, author_route).await;
+}
+
+#[tokio::test]
+async fn collection_restore_preserves_independent_trash_and_rejects_old_purge_confirmation() {
+    let fixture = Fixture::local();
+    let app = fixture.router().await;
+    let c = id(&post(&app, "/api/collections", json!({"name":"合集"})).await);
+    let collection = format!("/api/collections/{c}");
+    let entries = format!("{collection}/entries");
+    let tags = format!("{collection}/tags");
+    let l = id(&post(
+        &app,
+        &format!("{collection}/lists"),
+        json!({"name":"已归档列表"}),
+    )
+    .await);
+    let t = id(&post(&app, &tags, json!({"name":"分类","aliases":[]})).await);
+    let active = post(
+        &app,
+        &entries,
+        json!({"title":"保留","list_ids":[l],"tag_ids":[t]}),
+    )
+    .await;
+    let e = id(&post(&app, &entries, json!({"title":"单独回收"})).await);
+    delete(&app, &format!("/api/lists/{l}")).await;
+    delete(&app, &format!("/api/entries/{e}")).await;
+    let independent = get(&app, "/api/trash").await;
+    let list_before = independent
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == "list")
+        .unwrap();
+    let trash = format!("/api/trash/collection/{c}");
+    api(&app, "GET", &format!("{trash}/purge-preview"), None, 409).await;
+    delete(&app, &collection).await;
+    assert_eq!(get(&app, "/api/navigation").await["collections"], json!([]));
+    let in_trash = get(&app, "/api/trash").await;
+    assert_eq!(in_trash.as_array().unwrap().len(), 1);
+    assert_eq!(in_trash[0]["kind"], "collection");
+    for (method, path, body) in [
+        ("POST", entries.clone(), Some(json!({"title":"不可新建"}))),
+        (
+            "PUT",
+            format!("/api/lists/{l}"),
+            Some(json!({"name":"不可改名"})),
+        ),
+        ("DELETE", format!("/api/tags/{t}"), None),
+        ("GET", format!("/api/entries/{}", id(&active)), None),
+    ] {
+        api(&app, method, &path, body, 404).await;
+    }
+    api(
+        &app,
+        "POST",
+        &format!("/api/trash/list/{l}/restore"),
+        Some(json!({"revision":list_before["revision"]})),
+        409,
+    )
+    .await;
+    let first = get(&app, &format!("{trash}/purge-preview")).await;
+    assert_eq!(first["preview"]["effects"]["entries"]["count"], 2);
+    assert_eq!(first["preview"]["effects"]["lists"]["count"], 1);
+    restore_trashed(&app, "collection", c).await;
+    assert_eq!(get(&app, "/api/trash").await, independent);
+    assert_eq!(get(&app, &entries).await[0]["id"], id(&active));
+    assert_eq!(get(&app, &tags).await[0]["id"], t);
+    delete(&app, &collection).await;
+    api(
+        &app,
+        "POST",
+        &format!("{trash}/purge"),
+        Some(json!({"confirmation":first["confirmation"]})),
+        409,
+    )
+    .await;
+    purge_trashed(&app, &trash).await;
+    assert_eq!(get(&app, "/api/trash").await, json!([]));
 }
 
 #[tokio::test]
@@ -566,10 +691,35 @@ async fn attachments_keep_original_bytes_allow_safe_previews_and_clean_cover_ref
         std::fs::read_dir(&attachment_dir).unwrap().count(),
         before - 1
     );
+    let entry_id = id(&entry_json);
     delete(&app, &entry).await;
     api(&app, "GET", &download, None, 404).await;
+    api(
+        &app,
+        "DELETE",
+        &format!("/api/attachments/{}", id(&file)),
+        None,
+        404,
+    )
+    .await;
+    drop(app);
+    let app = fixture.router().await;
+    assert_eq!(
+        std::fs::read_dir(&attachment_dir).unwrap().count(),
+        before - 1
+    );
+    restore_trashed(&app, "entry", entry_id).await;
+    let response = request(&app, Request::get(&download).body(Body::empty()).unwrap()).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+        binary
+    );
+    delete(&app, &entry).await;
+    purge_trashed(&app, &format!("/api/trash/entry/{entry_id}")).await;
     assert_eq!(std::fs::read_dir(&attachment_dir).unwrap().count(), 1);
     delete(&app, &format!("/api/collections/{c}")).await;
+    purge_trashed(&app, &format!("/api/trash/collection/{c}")).await;
     assert_eq!(std::fs::read_dir(&attachment_dir).unwrap().count(), 0);
 }
 

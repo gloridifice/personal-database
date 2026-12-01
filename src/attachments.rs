@@ -271,7 +271,8 @@ pub(crate) async fn serve_attachment(
 ) -> Result<Response, Error> {
     let mut conn = store.db.acquire().await?;
     let (key, name, media_type) = sqlx::query_as::<_, (String, String, Option<String>)>(
-        "SELECT storage_key, name, media_type FROM attachments WHERE id = ?",
+        "SELECT a.storage_key, a.name, a.media_type FROM attachments a
+         JOIN active_entries e ON e.id = a.entry_id WHERE a.id = ?",
     )
     .bind(id)
     .fetch_optional(&mut *conn)

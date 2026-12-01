@@ -27,11 +27,12 @@ export function NamePanel({ target, onClose, onSaved, onDeleted }: {
           <input required autoFocus value={name} disabled={job.busy} onChange={event => setName(event.target.value)} />
         </Field>
         <Problem message={job.error} />
-        {confirm && <Confirmation question={kind === 'collection'
-          ? `删除「${existing?.name}」及其中的条目、列表和附件？此操作无法撤销。` : `删除「${existing?.name}」？其中的条目仍保留在合集的「全部条目」中。`}
+        {confirm && <Confirmation toTrash question={kind === 'collection'
+          ? `将「${existing?.name}」移入回收站？合集及其内容会暂时隐藏，可以从回收站恢复。`
+          : `将「${existing?.name}」移入回收站？其中的条目仍可在合集的「全部条目」中找到。`}
           onCancel={() => setConfirm(false)} busy={job.busy} onConfirm={() => void job.run(async () => { await remove(path); onDeleted(); })} />}
         <footer className="actions split">
-          {existing && !confirm && <Button type="button" label={`删除${noun}`} variant="ghost" className="danger-text" isDisabled={job.busy} onClick={() => setConfirm(true)} />}
+          {existing && !confirm && <Button type="button" label="移入回收站" variant="ghost" isDisabled={job.busy} onClick={() => setConfirm(true)} />}
           <Button type="submit" label="保存" variant="primary" isLoading={job.busy} isDisabled={confirm} className="push-end" />
         </footer>
       </form>
