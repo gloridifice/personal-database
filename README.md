@@ -20,6 +20,22 @@ A local, single-user web app for organizing articles, links, illustrations, and 
 
 ## Quick Start
 
+### Let an agent deploy it for you
+
+Copy this prompt into a coding agent that can run commands on your machine:
+
+```text
+Deploy https://github.com/gloridifice/game-assets-database.git on this machine.
+
+Before making changes, ask me:
+1. Where should the database and attachments be stored? A folder or drive is fine. (Default: game-assets-database/ in my home directory.)
+2. Should the service start automatically at boot? (Default: no.)
+3. Is there an existing database to import? If so, ask for the path to its data directory. (Default: none.)
+4. Should MCP be enabled, and which permissions should it offer? (Default: enabled with read, write, and delete.)
+
+Wait for me to reply with my choices by number or say "use defaults". Then follow the repository's build and setup instructions. Keep the service accessible only on this machine, preserve existing data, and tell me the local URL and data directory when you're done. Don't paste MCP tokens into the chat.
+```
+
 ### Install
 
 With stable Rust and Node.js 24 (including npm), run these commands from the repository root:

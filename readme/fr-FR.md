@@ -20,6 +20,22 @@ Une application web locale et mono-utilisateur pour classer articles, liens, ill
 
 ## Démarrage rapide
 
+### Confier le déploiement à un agent
+
+Copiez ce texte dans un agent de programmation capable d’exécuter des commandes sur votre machine :
+
+```text
+Déploie https://github.com/gloridifice/game-assets-database.git sur cette machine.
+
+Avant de commencer, pose-moi ces questions :
+1. Où stocker la base de données et les pièces jointes ? Je peux indiquer un dossier ou un lecteur. (Par défaut : game-assets-database/ dans mon dossier personnel.)
+2. Faut-il lancer le service automatiquement au démarrage de la machine ? (Par défaut : non.)
+3. Y a-t-il une base de données existante à importer ? Si oui, demande-moi le chemin de son dossier de données. (Par défaut : aucune.)
+4. Faut-il activer MCP, et avec quels droits ? (Par défaut : activé, avec les droits de lecture, d’écriture et de suppression.)
+
+Attends que je réponde par numéro ou que je dise « garde les réglages par défaut », puis suis la documentation du dépôt pour compiler et configurer l’application. Limite l’accès à cette machine et n’écrase aucune donnée existante. Une fois le déploiement terminé, donne-moi l’URL locale et le dossier de données. Ne colle pas les jetons MCP dans la conversation.
+```
+
 ### Installation
 
 Installez la version stable de Rust et Node.js 24 (avec npm), puis exécutez ces commandes à la racine du dépôt :
