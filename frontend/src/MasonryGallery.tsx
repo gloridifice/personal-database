@@ -25,8 +25,8 @@ export function MasonryGallery({ children }: { children: ReactNode }) {
       cards.forEach((card, i) => {
         const column = bottoms.indexOf(Math.min(...bottoms));
         const top = bottoms[column]!;
-        card.style.setProperty('--card-left', `${column * (cardWidth + gap)}px`);
-        card.style.setProperty('--card-top', `${top}px`);
+        card.style.setProperty('--card-inline-offset', `${column * (cardWidth + gap)}px`);
+        card.style.setProperty('--card-block-offset', `${top}px`);
         bottoms[column] = top + heights[i]! + gap;
       });
       gallery.style.height = `${Math.max(...bottoms) - gap}px`;

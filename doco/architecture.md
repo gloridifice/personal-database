@@ -10,8 +10,8 @@
 | [MCP 监听](../src/mcp/mod.rs)、[工具](../src/mcp/tools.rs) | `rmcp` 提供无会话的 Streamable HTTP。HTTP 层校验回环 Host、Origin 与令牌，工具根据令牌权限发现与执行。版本校验、删除预览以及原件流式传输共享同一份资料库；确认凭据和传输票据仅保存在进程内。 |
 | [附件](../src/attachments.rs) | 上传字节先落临时文件；校验预览类型，使用独立存储键而不是用户文件名。分别提供下载、按需预览及封面选择。 |
 | [GitHub](../src/github.rs) | 从已保存链接生成仓库标识，后台查公开 API。持久缓存和重试时间在 SQLite，读写条目不等网络。 |
-| [React 应用](../frontend/src/App.tsx) | 按合集分组的侧栏决定搜索范围；侧栏管理操作按所在合集或列表定址，不依赖当前视图。卡片简介和常规卡片作者的显隐只保留在页面状态里；卡片与编辑器仍使用同一 HTTP 服务。条目详情按打开时的结果 ID 顺序切换，在单个弹层中并列展示封面与独立滚动的详情区，窄屏上下堆叠。[附件查看器](../frontend/src/Attachments.tsx) 只为当前点开的文件挂载。Astryx 提供应用框架和基础控件；[侧栏分隔条](../frontend/src/LibrarySidebar.tsx)、[合集导航、搜索与视图工具](../frontend/src/CatalogControls.tsx)及[详情面板](../frontend/src/ui.tsx)适配了项目内的 Motion UI 组件。[回收站视图](../frontend/src/Trash.tsx)复用同一工作区、搜索和确认面板。 |
-| [卡片瀑布流](../frontend/src/MasonryGallery.tsx) | 观察容器宽度和卡片高度，按条目源顺序依次排入最短列；封面加载或容器尺寸改变后就地重排，不重新挂载附件或改变键盘顺序。 |
+| [React 应用](../frontend/src/App.tsx) | 按合集分组的侧栏决定搜索范围；侧栏管理操作按所在合集或列表定址，不依赖当前视图。卡片简介和常规卡片作者的显隐只保留在页面状态里；卡片与编辑器仍使用同一 HTTP 服务。工作区为列表视图工具保留独立的侧边空间，窄屏打开导航时暂时隐藏工具栏。条目详情按打开时的结果 ID 顺序切换，在单个弹层中并列展示封面与独立滚动的详情正文，窄屏上下堆叠；编辑器正文在标题和保存操作之间滚动。[附件查看器](../frontend/src/Attachments.tsx) 只为当前点开的文件挂载。Astryx 提供应用框架和基础控件；[侧栏分隔条](../frontend/src/LibrarySidebar.tsx)、[合集导航、搜索与视图工具](../frontend/src/CatalogControls.tsx)及[详情面板](../frontend/src/ui.tsx)适配了项目内的 Motion UI 组件。[回收站视图](../frontend/src/Trash.tsx)复用同一工作区、搜索和确认面板。 |
+| [卡片瀑布流](../frontend/src/MasonryGallery.tsx) | CSS 按结果容器宽度决定卡片宽度，单列可放宽。布局观察容器宽度和卡片高度，从阅读起始边按条目源顺序依次排入最短列；封面加载或容器尺寸改变后就地重排，不重新挂载附件或改变键盘顺序。 |
 
 ## 运行边界
 

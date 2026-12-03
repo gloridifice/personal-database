@@ -2,7 +2,7 @@ import { Button } from '@astryxdesign/core';
 import { AlertCircle, X } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { EASE_OUT, SPRING_PANEL } from '../vendor/motion-ui/ease';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { read, reason, type Repo } from './api';
 
 export function useResource<T>(path?: string) {
@@ -69,7 +69,6 @@ export function Panel({ title, subtitle, eyebrow, children, busy, drawer, alert,
   preview?: { entryId: number; stage: ReactNode }; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const detailScroll = useRef<HTMLElement>(null);
   const startedOnBackdrop = useRef(false);
   const heading = useId();
   const description = useId();
@@ -86,8 +85,8 @@ export function Panel({ title, subtitle, eyebrow, children, busy, drawer, alert,
   }, []);
   const scrollKey = preview?.entryId ?? title;
   useLayoutEffect(() => {
-    const node = detailScroll.current ?? dialog.current;
-    if (node) node.scrollTop = 0;
+    const body = dialog.current?.querySelector<HTMLElement>('.panel-body');
+    if (body) body.scrollTop = 0;
   }, [scrollKey]);
   const content = <>
     <header className="panel-head">
@@ -104,28 +103,34 @@ export function Panel({ title, subtitle, eyebrow, children, busy, drawer, alert,
   const dismissOnEscape = (event: SyntheticEvent<HTMLDialogElement>) => {
     event.preventDefault(); if (!busy) onClose();
   };
+  function revealFocus({ target }: FocusEvent<HTMLDialogElement>) {
+    // Native focus scrolling may reveal the caret without revealing the whole field.
+    if (target instanceof HTMLElement && target.matches(':focus-visible') && target.closest('.panel-body')) {
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
+  }
   if (preview) return (
     <dialog ref={dialog} className="entry-view" aria-labelledby={heading} aria-describedby={subtitle ? description : undefined}
-      onCancel={dismissOnEscape}
+      onCancel={dismissOnEscape} onFocus={revealFocus}
       onPointerDown={event => { startedOnBackdrop.current = event.target === event.currentTarget; }}
       onClick={event => {
         if (!busy && startedOnBackdrop.current && event.target === event.currentTarget) onClose();
         startedOnBackdrop.current = false;
       }}>
       {preview.stage}
-      <motion.section ref={detailScroll} className="panel panel-drawer entry-view-details"
-        initial={reduced ? false : { x: '100%' }} animate={{ x: '0%' }} transition={reduced ? { duration: 0 } : SPRING_PANEL}>
+      <motion.section className="panel panel-drawer entry-view-details"
+        initial={reduced ? false : { x: 'var(--drawer-enter-x)' }} animate={{ x: '0%' }} transition={reduced ? { duration: 0 } : SPRING_PANEL}>
         {content}
       </motion.section>
     </dialog>
   );
   return (
     <motion.dialog ref={dialog}
-      initial={reduced ? false : drawer ? { x: '100%' } : { opacity: 0 }}
+      initial={reduced ? false : drawer ? { x: 'var(--drawer-enter-x)' } : { opacity: 0 }}
       animate={drawer ? { x: '0%' } : { opacity: 1 }}
       transition={reduced ? { duration: 0 } : drawer ? SPRING_PANEL : { duration: .16, ease: EASE_OUT }} className={drawer ? 'panel panel-drawer' : 'panel'}
       role={alert ? 'alertdialog' : undefined} aria-labelledby={heading} aria-describedby={subtitle ? description : undefined}
-      onCancel={dismissOnEscape}>
+      onCancel={dismissOnEscape} onFocus={revealFocus}>
       {content}
     </motion.dialog>
   );

@@ -117,11 +117,15 @@ export default function App() {
           </footer>
         </nav>
       </LibrarySidebar>
-      <section className="workspace">
+      <section className="workspace" data-view-tools={!inTrash && scope ? '' : undefined}>
         <header className="topbar">
-          <p className="breadcrumb"><Archive size="1rem" aria-hidden="true" />资料库{inTrash ? <><ChevronRight size=".85rem" aria-hidden="true" />回收站</> : <>
-            {scope && <><ChevronRight size=".85rem" aria-hidden="true" />{scope.name}</>}{list && <><ChevronRight size=".85rem" aria-hidden="true" />{list.name}</>}
-          </>}</p>
+          <ol className="breadcrumb" aria-label="当前位置">
+            <li><Archive size="1rem" aria-hidden="true" />资料库</li>
+            {inTrash ? <li><ChevronRight size=".85rem" aria-hidden="true" />回收站</li> : <>
+              {scope && <li><ChevronRight size=".85rem" aria-hidden="true" />{scope.name}</li>}
+              {list && <li><ChevronRight size=".85rem" aria-hidden="true" />{list.name}</li>}
+            </>}
+          </ol>
           <p className="local-state" title={navigation.error ? '资料库连接失败' : '资料由本机服务保存'} data-state={navigation.error ? 'error' : navigation.loading ? 'loading' : 'ready'}>
             <i aria-hidden="true" />{navigation.error ? '连接失败' : navigation.loading ? '连接中' : '本地资料库'}
           </p>

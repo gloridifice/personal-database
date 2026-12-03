@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 test('the desktop divider resizes navigation and gives the width back to the catalog', async ({ page, library }) => {
@@ -31,6 +32,14 @@ test('the desktop divider resizes navigation and gives the width back to the cat
   await divider.dblclick();
   await expect.poll(catalogX).toBe(initial);
 
+  const catalogWidth = async () => (await main.boundingBox())!.width;
+  const initialWidth = await catalogWidth();
+  await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
+  await divider.press('ArrowLeft');
+  await expect.poll(catalogWidth).toBeLessThan(initialWidth);
+  await divider.press('ArrowRight');
+  await expect.poll(catalogWidth).toBe(initialWidth);
+
   await page.setViewportSize({ width: 390, height: 720 });
   await expect(divider).toBeHidden();
   expect(await catalogX()).toBe(0);
@@ -38,16 +47,20 @@ test('the desktop divider resizes navigation and gives the width back to the cat
 
 test('the right-side tools stay vertically centered when scrolling filtered cards', async ({ page, request, library }) => {
   const api = `${library.origin}/api`;
-  const response = await request.post(`${api}/collections`, { data: { name: '滚动样本' }, failOnStatusCode: true });
+  const response = await request.post(`${api}/collections`, { data: { name: '设计资料与长期阅读' }, failOnStatusCode: true });
   const { id } = await response.json();
+  const listName = '待整理的参考资料';
+  const list = await request.post(`${api}/collections/${id}/lists`, { data: { name: listName }, failOnStatusCode: true });
+  const { id: listId } = await list.json();
   for (let i = 1; i <= 30; i++) {
     await request.post(`${api}/collections/${id}/entries`, { failOnStatusCode: true, data: {
-      title: `图谱 ${i}`, card_type: 'regular', description: '', author_ids: [], links: [], list_ids: [], tag_ids: [],
+      title: `图谱 ${i}`, card_type: 'regular', description: '', author_ids: [], links: [], list_ids: [listId], tag_ids: [],
     } });
   }
   await page.setViewportSize({ width: 1000, height: 520 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(library.origin);
+  await page.getByRole('button', { name: listName, exact: true }).click();
   const search = page.getByRole('searchbox');
   await search.fill('图谱');
   await search.press('Enter');
@@ -70,11 +83,31 @@ test('the right-side tools stay vertically centered when scrolling filtered card
   await expect(search).toHaveValue('图谱');
   await expect(page.getByRole('article')).toHaveCount(30);
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  async function expectRailClearance(control: Locator) {
+    const [target, rail] = await Promise.all([control.boundingBox(), toolbar.boundingBox()]);
+    expect(target!.x + target!.width).toBeLessThan(rail!.x);
+  }
+  await page.setViewportSize({ width: 720, height: 450 });
+  const edit = page.getByRole('main').getByRole('button', { name: '编辑列表', exact: true });
+  await expectRailClearance(edit);
+  await edit.click();
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('编辑列表');
+  await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 320, height: 568 });
   await search.fill('没有记录');
   await search.press('Enter');
   await expect(page.getByRole('heading', { name: '没有匹配的条目' })).toBeVisible();
   await expect.poll(centerOffset).toBeLessThan(1);
+  const clear = page.getByRole('button', { name: '清空搜索' });
+  await expectRailClearance(clear);
+  await clear.click();
+  await expect(search).toHaveValue('');
+
+  await page.getByRole('button', { name: '展开合集导航' }).click();
+  await expect(toolbar).toBeHidden();
+  await page.getByRole('button', { name: '收起合集导航' }).click();
+  await expect(toolbar).toBeVisible();
 });
 
 test.describe('触屏设备上的鼠标', () => {
@@ -91,7 +124,7 @@ test.describe('触屏设备上的鼠标', () => {
     const visible = () => tags.evaluate(el => el.checkVisibility({ checkOpacity: true }));
     await expect.poll(visible).toBe(true);
 
-    await page.getByText('参考资料', { exact: true }).hover();
+    await page.getByRole('navigation').getByText('参考资料', { exact: true }).hover();
     await expect.poll(visible).toBe(true);
     await expect.poll(() => other.evaluate(el => el.checkVisibility({ checkOpacity: true }))).toBe(false);
     await page.getByRole('region', { name: '参考资料', exact: true }).getByRole('button', { name: '全部条目' }).hover();
@@ -156,6 +189,16 @@ for (const narrow of [false, true]) {
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Control+k');
     await expect(search).not.toBeFocused();
+    if (narrow) {
+      await page.setViewportSize({ width: 320, height: 400 });
+      const editor = page.getByRole('dialog');
+      await editor.getByLabel('副标题（可选）').press('Tab');
+      const description = editor.getByLabel('简介（可选）');
+      await expect(description).toBeFocused();
+      const field = (await description.boundingBox())!;
+      const save = (await editor.getByRole('button', { name: '保存条目' }).boundingBox())!;
+      expect(field.y + field.height).toBeLessThanOrEqual(save.y);
+    }
     await page.keyboard.press('Escape');
     await expect(create).toBeFocused();
     await expect(page.getByRole('dialog')).toHaveCount(0);

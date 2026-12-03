@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@0.0.86",
+        "--browser",
+        "chrome",
+        "--headless",
+        "--isolated"
+      ],
+      "description": "Audit responsive layouts in an isolated Playwright browser"
+    }
+  }
+}

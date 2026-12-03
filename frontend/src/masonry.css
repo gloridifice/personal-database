@@ -8,11 +8,15 @@
   gap: var(--space-3);
 }
 .masonry-gallery > .entry-card {
-  width: min(100%, var(--card-width));
+  inline-size: min(100%, var(--card-width));
   flex: none;
+}
+/* Below two 17.5rem cards + the .75rem gap, use more of the single column. */
+@container catalog-results (inline-size < 35.75rem) {
+  .masonry-gallery > .entry-card { inline-size: min(100%, 24rem); }
 }
 .masonry-gallery[data-packed] > .entry-card {
   position: absolute;
-  top: var(--card-top);
-  left: var(--card-left);
+  inset-block-start: var(--card-block-offset);
+  inset-inline-start: var(--card-inline-offset);
 }

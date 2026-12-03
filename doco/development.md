@@ -29,6 +29,8 @@ npm --prefix frontend run test:e2e
 
 浏览器测试使用临时数据目录，不访问已有资料库。
 
+间距审计使用 [`better-layout`](../.agents/skills/better-layout/SKILL.md)（[上游版本 `672ae44`](https://github.com/jakubkrehel/skills/tree/672ae44ace6aaed65b86cbb1e2fd6fbea0e79578/skills/better-layout)）。Pi 信任项目后会读取 [`.pi/mcp.json`](../.pi/mcp.json)，通过 Playwright MCP 启用隔离的本机 Chrome。若配置是在会话中添加的，执行 `/reload` 或重开 Pi；审计时仍使用临时资料库。
+
 ## 数据与备份
 
 - 默认 Web 地址是 `127.0.0.1:4318`，可通过 `PERSONAL_DATABASE_ADDR` 更改。Web API 没有账户认证；不要直接暴露到公网。

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 
-type Limits = { min: number; max: number; width: number };
+type Limits = { min: number; max: number; width: number; inlineDirection: 1 | -1 };
 type Drag = Limits & { pointer: number; x: number; previous?: number };
 
 function measure(sidebar: HTMLElement): Limits {
@@ -8,6 +8,7 @@ function measure(sidebar: HTMLElement): Limits {
   return {
     min: parseFloat(style.minInlineSize), max: parseFloat(style.maxInlineSize),
     width: Math.round(sidebar.getBoundingClientRect().width),
+    inlineDirection: style.direction === 'rtl' ? -1 : 1,
   };
 }
 
@@ -46,7 +47,7 @@ export function LibrarySidebar({ children, onKeyDown }: {
   }
   function move(event: PointerEvent<HTMLElement>) {
     const current = drag.current;
-    if (current?.pointer === event.pointerId) resize(current.width + event.clientX - current.x, current);
+    if (current?.pointer === event.pointerId) resize(current.width + (event.clientX - current.x) * current.inlineDirection, current);
   }
   function finish(pointer: number, cancel: boolean) {
     const current = drag.current;
@@ -67,7 +68,7 @@ export function LibrarySidebar({ children, onKeyDown }: {
       return;
     }
     const bounds = measure(sidebar.current!);
-    const step = event.shiftKey ? 64 : 16;
+    const step = (event.shiftKey ? 64 : 16) * bounds.inlineDirection;
     const next = event.key === 'Home' ? bounds.min : event.key === 'End' ? bounds.max
       : event.key === 'ArrowLeft' ? (size ?? bounds.width) - step
       : event.key === 'ArrowRight' ? (size ?? bounds.width) + step : undefined;

@@ -16,6 +16,7 @@ Resizable Panels (resizable-panels.tsx, resizable-panels.module.css) ->
 src/LibrarySidebar.tsx and src/styles.css: bounded two-pane sizing, pointer
 capture and a focusable keyboard separator with a grab area and grip. Keyboard
 focus outlines the grip; pointer dragging does not outline the hit area. The
+grip and resize direction follow the inline edge in mirrored layouts. The
 existing document scroll and mobile navigation stay intact; no pane collapse
 or spring-driven width changes.
 Preview: https://blacknest.dev/motion/c/motion/resizable-panels
@@ -24,8 +25,9 @@ Action Button (action-button.tsx) -> src/CatalogControls.tsx and src/styles.css:
 compact icon-only actions with press feedback, using Astryx buttons. Sidebar
 actions reveal in stable slots on row hover/focus: before the disclosure chevron
 for collections and at the trailing edge for lists. The list view controls
-occupy a fixed right rail centered in the viewport, with pressed states for description and regular-card
-author visibility. The entry detail uses the same press feedback for browsing
+occupy a reserved trailing rail centered in the viewport; it is hidden while
+compact navigation is open. The buttons retain pressed states for description
+and regular-card author visibility. The entry detail uses the same press feedback for browsing
 arrows in fixed slots. No asynchronous status animation; reduced motion removes
 press scaling and makes return-to-top immediate.
 Preview: https://blacknest.dev/motion/c/motion/action-button
@@ -35,8 +37,9 @@ stable clear-button slot, spring reveal and focus restoration. The recycle bin
 (src/Trash.tsx) reuses it with its own label, scope and empty-result copy.
 Preview: https://blacknest.dev/motion/c/motion/search-field
 
-Drawer (drawer.tsx) -> src/ui.tsx: right-side spring entrance, scroll lock,
-reduced-motion fallback. Entry detail keeps the cover and browsing controls in
+Drawer (drawer.tsx) -> src/ui.tsx: trailing-edge spring entrance, scroll lock,
+reduced-motion fallback. Panel content scrolls independently of its header and
+editor actions. Entry detail keeps the cover and browsing controls in
 one native dialog with the spring applied only to the details pane. The native
 backdrop dims and blurs the catalog without filtering the cover or details.
 The transparent stage dismisses on outside clicks; the cover and controls remain interactive.

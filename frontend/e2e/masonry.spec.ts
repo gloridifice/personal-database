@@ -79,12 +79,19 @@ test('short columns stay packed across a late portrait, filtering and viewport c
   await search.press('Enter');
   await expect(cards).toHaveCount(titles.length);
 
+  const gallery = page.getByRole('region', { name: '条目卡片' });
   await page.setViewportSize({ width: 390, height: 844 });
   await expectPacked(cards, true);
   expect(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))).toEqual(titles);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(Math.abs((await cards.first().boundingBox())!.width - (await gallery.boundingBox())!.width)).toBeLessThan(1);
+
   await page.setViewportSize({ width: 1100, height: 844 });
   await expectPacked(cards);
+  await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
+  const first = (await cards.first().boundingBox())!;
+  const track = (await gallery.boundingBox())!;
+  expect(Math.abs(first.x + first.width - track.x - track.width)).toBeLessThan(1);
 });
 
 test('cards preserve repository placement, group titles tightly, and wrap authors and tags only when needed', async ({ page, request, library }) => {
