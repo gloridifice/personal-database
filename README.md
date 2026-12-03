@@ -22,6 +22,9 @@ A local, single-user web app for organizing articles, links, illustrations, and 
 
 ### Let an agent deploy it for you
 
+<details>
+<summary>Show deployment prompt</summary>
+
 Copy this prompt into a coding agent that can run commands on your machine:
 
 ```text
@@ -35,6 +38,8 @@ Before making changes, ask me:
 
 Wait for me to reply with my choices by number or say "use defaults". Then follow the repository's build and setup instructions. Keep the service accessible only on this machine, preserve existing data, and tell me the local URL and data directory when you're done. Don't paste MCP tokens into the chat.
 ```
+
+</details>
 
 ### Install
 

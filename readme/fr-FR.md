@@ -22,6 +22,9 @@ Une application web locale et mono-utilisateur pour classer articles, liens, ill
 
 ### Confier le déploiement à un agent
 
+<details>
+<summary>Afficher le texte à copier</summary>
+
 Copiez ce texte dans un agent de programmation capable d’exécuter des commandes sur votre machine :
 
 ```text
@@ -35,6 +38,8 @@ Avant de commencer, pose-moi ces questions :
 
 Attends que je réponde par numéro ou que je dise « garde les réglages par défaut », puis suis la documentation du dépôt pour compiler et configurer l’application. Limite l’accès à cette machine et n’écrase aucune donnée existante. Une fois le déploiement terminé, donne-moi l’URL locale et le dossier de données. Ne colle pas les jetons MCP dans la conversation.
 ```
+
+</details>
 
 ### Installation
 
