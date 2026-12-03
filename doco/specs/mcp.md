@@ -29,3 +29,9 @@ MCP 与 Web 共用资料和附件，沿用[资料库契约](personal-library.md)
 - 附件名称仅作标签，不作为路径使用。`upload_attachment` 和 `read_attachment` 用标准 Base64 传输最多 256 KiB 解码后的原件字节。`list_attachments` 不读取文件内容。上传后的预览和封面校验与 Web 相同。
 - `prepare_attachment_upload` 需要 `entry_id`、`name` 和准确的 `size`（最多 1 GiB），`prepare_attachment_download` 需要附件 ID。票据有效 5 分钟，仅限原令牌、原方向，使用一次即消耗。兑换时重新检查条目是否可访问；条目或合集在回收站时，即使持有此前签发的票据也不能传输。确认凭据和传输票据在重启后失效。
 - 使用返回的 `method` 和 `path` 在 MCP 地址上发起普通 HTTP 请求，携带同一个 Bearer 令牌和由 `ticket_header` 指定的票据头。`PUT` 发送原始字节，字节数不匹配不提交；成功返回 `201` 与附件元数据。`GET` 返回原件，不支持 `Range`。服务不接受任意服务器路径或 URL 作为附件来源。
+
+## 整库分享包导入
+
+- `start_library_import` 接受 `{name,size,sha256}`；`get_library_import` 接受 `{task_id}`。两者返回 `task` 和上传阶段的 `upload` 描述。只有写或删除范围可发现和执行这些工具，以及 `confirm_library_import`。MCP 只见同令牌范围创建的导入任务，不导出、不跨范围访问任务；Web 本机任务面板可管理共用队列。
+- 用同一 MCP 地址和对应范围的 Bearer 认证，按 `upload.method` 和 `upload.path` PUT 原始 ZIP 分片；不使用附件的一次性票据。请求带 `Content-Range`，成功返回包含 `uploaded_bytes` 的任务。重启后重新查询并从该偏移续传。不能把路径、URL 或 Base64 ZIP 交给工具。
+- 在 `task.status` 为 `awaiting_confirmation` 时，给用户看 `task.preview` 的数量和冲突处理，再用 `{task_id,preview_id}` 调用 `confirm_library_import`。轮询同一 ID 直到完成、失败或要求重新预览；同包已提交时状态为 `duplicate`。格式、保留期、去重和错误处理遵循[整库分享契约](library-share.md)。

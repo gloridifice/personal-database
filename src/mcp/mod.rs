@@ -16,7 +16,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, put},
 };
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
@@ -26,13 +26,20 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use crate::{App, api::Error, attachments, library::Target};
+use crate::{
+    App,
+    api::{Error, Segment},
+    attachments,
+    library::Target,
+    share,
+};
 
 const INLINE_MAX: usize = 256 * 1024;
 const UPLOAD_MAX: i64 = 1024 * 1024 * 1024;
 const TICKET_LIFETIME: Duration = Duration::from_secs(300);
 const MAX_PENDING_TICKETS: usize = 256;
 const TRANSFER_PATH: &str = "/mcp/transfer";
+const SHARE_UPLOAD_PATH: &str = "/mcp/share/imports";
 const TICKET_HEADER: &str = "x-personal-database-ticket";
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -40,6 +47,19 @@ enum Access {
     Read,
     Write,
     Delete,
+}
+
+impl Access {
+    fn share_owner(self) -> Result<share::Owner, Error> {
+        match self {
+            Self::Read => Err(Error::new(
+                StatusCode::FORBIDDEN,
+                "share import requires write access",
+            )),
+            Self::Write => Ok(share::Owner::McpWrite),
+            Self::Delete => Ok(share::Owner::McpDelete),
+        }
+    }
 }
 
 struct Credentials(Vec<([u8; 32], Access)>);
@@ -124,6 +144,10 @@ impl Config {
         Router::new()
             .route_service("/mcp", rpc)
             .route(TRANSFER_PATH, get(download).put(upload))
+            .route(
+                &format!("{SHARE_UPLOAD_PATH}/{{id}}/upload"),
+                put(share_upload),
+            )
             .with_state(server)
             .route_layer(middleware::from_fn_with_state(security, authorize))
     }
@@ -330,4 +354,22 @@ async fn download(
         unreachable!()
     };
     attachments::serve_attachment(&server.app.store, id, request, false).await
+}
+
+async fn share_upload(
+    State(server): State<Server>,
+    Extension(access): Extension<Access>,
+    Segment(id): Segment<String>,
+    request: Request,
+) -> Result<Json<share::Task>, Error> {
+    let owner = access.share_owner()?;
+    let (parts, body) = request.into_parts();
+    Ok(Json(
+        server
+            .app
+            .share
+            .jobs
+            .put_chunk(&id, owner, share::content_range(&parts.headers)?, body)
+            .await?,
+    ))
 }

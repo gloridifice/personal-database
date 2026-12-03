@@ -565,9 +565,7 @@ pub(crate) async fn permanent_delete(
 }
 
 pub(crate) async fn remove_files(store: &Store, keys: Vec<String>) {
-    for key in keys {
-        attachments::remove_file(store.files.join(key)).await;
-    }
+    attachments::remove_unreferenced(&store.db, &store.files, keys).await;
 }
 
 pub(crate) async fn attachment(conn: &mut SqliteConnection, id: i64) -> Result<Attachment, Error> {

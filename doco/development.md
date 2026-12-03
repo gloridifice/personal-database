@@ -35,5 +35,6 @@ npm --prefix frontend run test:e2e
 
 - 默认 Web 地址是 `127.0.0.1:4318`，可通过 `PERSONAL_DATABASE_ADDR` 更改。Web API 没有账户认证；不要直接暴露到公网。
 - `PERSONAL_DATABASE_DATA_DIR` 可替换默认的 `data/`。同一个目录只允许一个服务进程打开。
-- 备份时先停止服务，再复制整个数据目录。`library.sqlite3` 保存条目及关联，`attachments/` 保存原件；仅备份 SQLite 会漏掉附件。
+- 备份时先停止服务，再复制整个数据目录。`library.sqlite3` 保存条目、关系和分享任务，`attachments/` 保存原件，`share/` 保存任务正在使用的 ZIP 和暂存文件；仅备份 SQLite 会漏掉文件。
+- 若只是把正常资料分享给他人，用 Web「整库分享」。分享 ZIP 不包含回收站、实例配置或任务记录，不能替代备份。上传和导入可能同时需要保存 ZIP 和解出的原件，先检查数据盘的可用空间。
 - 如需独立的回环 MCP 监听器，见 [MCP 启用与权限](specs/mcp.md#启用与权限)。MCP 令牌不保护 Web API。

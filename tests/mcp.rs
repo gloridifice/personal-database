@@ -1,5 +1,6 @@
 use std::{
     io::{BufRead, BufReader},
+    path::Path,
     process::{Child, Command, Stdio},
     time::Duration,
 };
@@ -9,10 +10,15 @@ use reqwest::{Client, Method, Response, StatusCode, header};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+#[path = "sharing/cases.rs"]
+mod sharing;
+
 const READ: &str = "read-token-only-for-this-test-000000";
 const WRITE: &str = "write-token-only-for-this-test-00000";
 const DELETE: &str = "delete-token-only-for-this-test-0000";
 const PROTOCOL: &str = "2025-11-25";
+const PNG: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
 
 struct Process(Child);
 
@@ -34,10 +40,32 @@ struct Server {
 impl Server {
     fn start() -> Self {
         let data = tempfile::tempdir().unwrap();
+        let (process, web, mcp) = Self::launch(data.path());
+        Self {
+            _process: process,
+            data,
+            client: Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(10))
+                .build()
+                .unwrap(),
+            mcp,
+            web,
+        }
+    }
+
+    fn restart(&mut self) {
+        self._process.0.kill().unwrap();
+        self._process.0.wait().unwrap();
+        let (process, web, mcp) = Self::launch(self.data.path());
+        (self._process, self.web, self.mcp) = (process, web, mcp);
+    }
+
+    fn launch(data: &Path) -> (Process, String, String) {
         let mut child = Process(
             Command::new(env!("CARGO_BIN_EXE_personal-database"))
                 .stdout(Stdio::piped())
-                .env("PERSONAL_DATABASE_DATA_DIR", data.path())
+                .env("PERSONAL_DATABASE_DATA_DIR", data)
                 .env("PERSONAL_DATABASE_ADDR", "127.0.0.1:0")
                 .env("PERSONAL_DATABASE_MCP_ADDR", "127.0.0.1:0")
                 .env("PERSONAL_DATABASE_MCP_READ_TOKEN", READ)
@@ -61,17 +89,7 @@ impl Server {
                 break;
             }
         }
-        Self {
-            _process: child,
-            data,
-            client: Client::builder()
-                .no_proxy()
-                .timeout(Duration::from_secs(10))
-                .build()
-                .unwrap(),
-            mcp: mcp.expect("MCP address"),
-            web: web.expect("Web address"),
-        }
+        (child, web.expect("Web address"), mcp.expect("MCP address"))
     }
 
     fn rpc(&self, method: &str, params: Value) -> reqwest::RequestBuilder {
@@ -197,6 +215,8 @@ async fn authenticated_discovery_and_dispatch_respect_token_scopes() {
         assert!(has("search_entries"));
         assert_eq!(has("create_collection"), discover_write);
         assert_eq!(has("delete_object"), discover_delete);
+        assert_eq!(has("start_library_import"), discover_write);
+        assert_eq!(has("confirm_library_import"), discover_write);
     }
     server
         .tool_error(
@@ -339,19 +359,18 @@ async fn patch_and_delete_observe_web_changes_to_the_same_library() {
 async fn attachment_transfers_preserve_bytes_and_enforce_ticket_and_size() {
     let server = Server::start();
     let (_, entry_id) = server.create_entry("Bytes").await;
-    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
     let cover = server
         .tool(
             WRITE,
             "upload_attachment",
-            json!({"entry_id":entry_id,"name":"cover.png","base64":png}),
+            json!({"entry_id":entry_id,"name":"cover.png","base64":PNG}),
         )
         .await;
     assert_eq!(
         server
             .tool(READ, "read_attachment", json!({"id":id(&cover)}))
             .await["base64"],
-        png
+        PNG
     );
     let entry = server.tool(READ, "get_entry", json!({"id":entry_id})).await;
     let updated = server

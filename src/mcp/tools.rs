@@ -16,11 +16,14 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use super::{Access, Grant, INLINE_MAX, Operation, Server, TICKET_LIFETIME, UPLOAD_MAX};
+use super::{
+    Access, Grant, INLINE_MAX, Operation, SHARE_UPLOAD_PATH, Server, TICKET_LIFETIME, UPLOAD_MAX,
+};
 use crate::{
     api::Error,
     attachments,
     library::{self, EntryPatch, NamedKind, Target},
+    share,
     store::{self, Alias, Author, AuthorUpdate, Entry, NewEntry, TagInput, WriteTarget},
 };
 
@@ -55,6 +58,9 @@ args! {
     }
     struct InlineUpload { entry_id: i64, name: String, base64: String }
     struct UploadRequest { entry_id: i64, name: String, #[schemars(range(min = 0, max = 1073741824))] size: i64 }
+    struct ShareStart { name: String, #[schemars(range(min = 1, max = 68719476736i64))] size: i64, sha256: String }
+    struct ShareGet { task_id: String }
+    struct ShareConfirm { task_id: String, preview_id: String }
     struct SetCover { entry_id: i64, attachment_id: i64, if_version: String }
     struct ClearCover { entry_id: i64, if_version: String }
     struct Preview { target: Target }
@@ -101,6 +107,7 @@ fn tool_error(error: Error) -> CallToolResult {
     let code = match error.status {
         StatusCode::BAD_REQUEST => "invalid_argument",
         StatusCode::NOT_FOUND => "not_found",
+        StatusCode::GONE => "expired",
         StatusCode::CONFLICT => "conflict",
         StatusCode::FORBIDDEN => "forbidden",
         StatusCode::PAYLOAD_TOO_LARGE => "too_large",
@@ -175,6 +182,9 @@ tools! {
     update_entry(EntryChange): Write, false, true, "Apply a partial entry update if its version still matches. Omitted fields are preserved; an explicit empty array clears a relationship.";
     upload_attachment(InlineUpload): Write, false, false, "Upload Base64-encoded original bytes to an entry, up to 256 KiB. Name is a label, not a local path.";
     prepare_attachment_upload(UploadRequest): Write, true, false, "Issue a one-use HTTP PUT ticket for a named attachment with an exact byte size (up to 1 GiB).";
+    start_library_import(ShareStart): Write, false, false, "Start a whole-library share ZIP import with its byte size and hex SHA-256. Upload raw ranges to the returned HTTP path with the same bearer token.";
+    get_library_import(ShareGet): Write, true, false, "Query a share import's durable uploaded_bytes, background status, progress or validation preview. Use uploaded_bytes to resume after a failed transfer.";
+    confirm_library_import(ShareConfirm): Write, false, false, "Queue an import only after showing counts and conflicts to the user and obtaining explicit approval of the preview_id. Creates new objects; does not overwrite existing data.";
     set_cover(SetCover): Write, false, true, "Choose an image attachment of this entry as its cover if the entry version still matches.";
     clear_cover(ClearCover): Write, false, true, "Remove the cover selection, leaving the attachment intact, if the entry version still matches.";
     preview_delete(Preview): Delete, true, false, "Preview a move to the recycle bin or a permanent deletion, with the action, affected objects and blockers. Does not delete anything.";
@@ -467,6 +477,47 @@ impl Server {
         )
     }
 
+    async fn start_library_import(&self, access: Access, args: ShareStart) -> Result<Value, Error> {
+        let task = self
+            .app
+            .share
+            .jobs
+            .start_import(
+                access.share_owner()?,
+                share::Upload {
+                    name: args.name,
+                    size: args.size,
+                    sha256: args.sha256,
+                },
+            )
+            .await?;
+        Ok(import_status(task))
+    }
+
+    async fn get_library_import(&self, access: Access, args: ShareGet) -> Result<Value, Error> {
+        Ok(import_status(
+            self.app
+                .share
+                .jobs
+                .get(&args.task_id, access.share_owner()?)
+                .await?,
+        ))
+    }
+
+    async fn confirm_library_import(
+        &self,
+        access: Access,
+        args: ShareConfirm,
+    ) -> Result<Value, Error> {
+        Ok(import_status(
+            self.app
+                .share
+                .jobs
+                .confirm(&args.task_id, access.share_owner()?, &args.preview_id)
+                .await?,
+        ))
+    }
+
     async fn set_cover(&self, _: Access, args: SetCover) -> Result<Value, Error> {
         entry_item(
             attachments::save_cover(
@@ -512,6 +563,16 @@ impl Server {
         library::delete(&self.app.store, &target, Some(&fingerprint)).await?;
         Ok(json!({"deleted": target}))
     }
+}
+
+fn import_status(task: share::Task) -> Value {
+    let upload = task.upload_id().map(|id| {
+        json!({
+            "method": "PUT", "path": format!("{SHARE_UPLOAD_PATH}/{id}/upload"),
+            "range_header": "Content-Range", "max_chunk_bytes": share::CHUNK_BYTES,
+        })
+    });
+    json!({"task": task, "upload": upload})
 }
 
 fn inline_limit() -> Error {

@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@astryxdesign/core": "file:vendor/astryx",
+    "@noble/hashes": "^2.4.0",
     "lucide-react": "0.468.0",
     "motion": "13.5.1",
     "react": "19.1.1",

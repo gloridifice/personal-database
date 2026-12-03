@@ -47,7 +47,7 @@ impl Store {
         let version = sqlx::query_scalar::<_, i64>("PRAGMA user_version")
             .fetch_one(&mut *tx)
             .await?;
-        if !(0..=3).contains(&version) {
+        if !(0..=4).contains(&version) {
             anyhow::bail!("unsupported SQLite schema version {version}");
         }
         if version == 0 {
@@ -62,6 +62,11 @@ impl Store {
         }
         if version < 3 {
             sqlx::raw_sql(include_str!("schema-v3.sql"))
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 4 {
+            sqlx::raw_sql(include_str!("schema-v4.sql"))
                 .execute(&mut *tx)
                 .await?;
         }
@@ -106,7 +111,7 @@ pub(crate) struct TagInput {
     pub(crate) aliases: Vec<Alias>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub(crate) struct Tag {
     pub(crate) id: i64,
     pub(crate) name: String,

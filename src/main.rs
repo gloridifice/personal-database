@@ -3,6 +3,7 @@ mod attachments;
 mod github;
 mod library;
 mod mcp;
+mod share;
 mod store;
 mod trash;
 
@@ -17,13 +18,19 @@ use tower_http::services::ServeDir;
 struct App {
     github: Arc<github::Worker>,
     store: Arc<store::Store>,
+    share: Arc<share::Worker>,
 }
 
 impl App {
     async fn open(data_dir: PathBuf, client: github::Client) -> anyhow::Result<Self> {
-        let store = Arc::new(store::Store::open(data_dir).await?);
+        let store = Arc::new(store::Store::open(data_dir.clone()).await?);
         let github = Arc::new(github::Worker::start(store.db.clone(), client));
-        Ok(Self { store, github })
+        let share = Arc::new(share::Worker::start(&data_dir, &store, &github).await?);
+        Ok(Self {
+            store,
+            github,
+            share,
+        })
     }
 
     fn router(self, frontend_dist: PathBuf) -> Router {
@@ -33,6 +40,7 @@ impl App {
                 api::routes()
                     .merge(attachments::routes())
                     .merge(trash::routes())
+                    .merge(share::routes())
                     .fallback(api::not_found)
                     .method_not_allowed_fallback(api::method_not_allowed),
             )

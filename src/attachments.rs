@@ -224,12 +224,39 @@ pub(crate) async fn remove_file(path: PathBuf) {
     }
 }
 
+// Once a key has no row or pin, no future writer can reintroduce it: storage
+// keys are unique and an export can only pin attachments from its own snapshot.
+pub(crate) async fn remove_unreferenced(db: &sqlx::SqlitePool, dir: &Path, keys: Vec<String>) {
+    if keys.is_empty() {
+        return;
+    }
+    let candidates = serde_json::to_string(&keys).expect("serialize storage keys");
+    let unreferenced = sqlx::query_scalar::<_, String>(
+        "SELECT k.value FROM json_each(?) k
+         WHERE NOT EXISTS (SELECT 1 FROM attachments WHERE storage_key = k.value)
+         AND NOT EXISTS (SELECT 1 FROM share_pins WHERE storage_key = k.value)",
+    )
+    .bind(candidates)
+    .fetch_all(db)
+    .await;
+    match unreferenced {
+        Ok(keys) => {
+            for key in keys {
+                remove_file(dir.join(key)).await;
+            }
+        }
+        Err(error) => eprintln!("file cleanup deferred until restart: {error}"),
+    }
+}
+
 pub(crate) async fn clean_orphans(store: &Store) -> anyhow::Result<()> {
-    let keys: HashSet<String> = sqlx::query_scalar("SELECT storage_key FROM attachments")
-        .fetch_all(&store.db)
-        .await?
-        .into_iter()
-        .collect();
+    let keys: HashSet<String> = sqlx::query_scalar(
+        "SELECT storage_key FROM attachments UNION SELECT storage_key FROM share_pins",
+    )
+    .fetch_all(&store.db)
+    .await?
+    .into_iter()
+    .collect();
     let mut files = tokio::fs::read_dir(&store.files).await?;
     while let Some(file) = files.next_entry().await? {
         let name = file.file_name();
@@ -360,7 +387,7 @@ fn disposition(mode: &str, name: &str) -> Result<HeaderValue, Error> {
 
 type Media = (&'static str, &'static str);
 
-fn classify(path: &Path, name: &str) -> std::io::Result<Option<Media>> {
+pub(crate) fn classify(path: &Path, name: &str) -> std::io::Result<Option<Media>> {
     let ext = Path::new(name)
         .extension()
         .and_then(|ext| ext.to_str())

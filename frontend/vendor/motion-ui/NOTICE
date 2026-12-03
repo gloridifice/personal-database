@@ -46,6 +46,10 @@ The transparent stage dismisses on outside clicks; the cover and controls remain
 Native dialog manages modality; no deferred exit keeps a file viewer or its
 controls alive. The recycle bin reuses the centered
 Panel variant with no spatial motion, native modality and initial Cancel focus.
+The share task board (src/Share.tsx) reuses the trailing Drawer through Panel,
+with native focus management and a scrollable task list. File and task progress
+is shown without extra animation; only Drawer entry uses the spring, disabled
+under the existing reduced-motion preference.
 Preview: https://blacknest.dev/motion/c/motion/drawer
 
 MIT License

@@ -3,9 +3,9 @@
 import { Badge, Button } from '@astryxdesign/core';
 import {
   Archive, ChevronRight, FolderPlus, LayoutGrid, Layers3, Menu,
-  Pencil, Plus, Search, Trash2, Users, X,
+  PackageOpen, Pencil, Plus, Search, Trash2, Users, X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { collection as collectionPath, entriesPath, type Author, type Collection, type Entry, type Named, type Navigation, type Tag } from './api';
 import { CatalogSearch, CatalogViewTools, CollectionGroup } from './CatalogControls';
 import { LibrarySidebar } from './LibrarySidebar';
@@ -13,10 +13,11 @@ import { MasonryGallery } from './MasonryGallery';
 import { EntryCard, EntryPanel } from './Entries';
 import { Directory, NamePanel, type NameTarget } from './Manage';
 import { Trash } from './Trash';
+import { Share } from './Share';
 import { Empty, Problem, useGitHubRefresh, useResource } from './ui';
 
 type Overlay = { kind: 'name'; target: NameTarget } | { kind: 'tags'; collectionId: number }
-  | { kind: 'authors' } | { kind: 'entry'; id?: number; resultIds?: number[] };
+  | { kind: 'authors' | 'share' } | { kind: 'entry'; id?: number; resultIds?: number[] };
 const noAuthors: Author[] = [];
 const noTags: Tag[] = [];
 const noCollections: Collection[] = [];
@@ -36,6 +37,9 @@ export default function App() {
   const heading = useRef<HTMLHeadingElement>(null);
   const navigation = useResource<Navigation>('/api/navigation');
   const authors = useResource<Author[]>('/api/authors');
+  const reloadNavigation = navigation.reload;
+  const reloadAuthors = authors.reload;
+  const imported = useCallback(() => { reloadNavigation(); reloadAuthors(); }, [reloadNavigation, reloadAuthors]);
   const collections = navigation.value?.collections ?? noCollections;
   const scope = collections.find(item => item.id === selection.collectionId) ?? collections[0];
   const list = selection.collectionId === scope?.id ? scope?.lists.find(item => item.id === selection.listId) : undefined;
@@ -114,6 +118,8 @@ export default function App() {
             <Button type="button" className="nav-row" label="回收站" variant="ghost" size="sm"
               aria-current={inTrash ? 'page' : undefined} icon={<Trash2 size="1rem" aria-hidden="true" />} onClick={openTrash} />
             <button type="button" className="nav-row" onClick={() => setOverlay({ kind: 'authors' })}><Users size="1rem" aria-hidden="true" />作者管理</button>
+            <Button type="button" className="nav-row" label="整库分享" variant="ghost" size="sm" icon={<PackageOpen size="1rem" aria-hidden="true" />}
+              onClick={() => setOverlay({ kind: 'share' })} />
           </footer>
         </nav>
       </LibrarySidebar>
@@ -191,6 +197,7 @@ export default function App() {
           }
           navigation.reload(); moved(target.existing?.name ?? (target.kind === 'list' ? '列表' : '合集'));
         }} />}
+      <Share open={overlay?.kind === 'share'} onClose={close} onImported={imported} />
       {overlay?.kind === 'authors' && <Directory kind="authors" items={authors.value ?? noAuthors} loading={authors.loading} error={authors.error} retry={authors.reload} onClose={close} onChanged={authors.reload} />}
       {tagScope && <Directory kind="tags" scope={tagScope} items={directoryTags.value ?? noTags} loading={directoryTags.loading} error={directoryTags.error} retry={directoryTags.reload} onClose={close}
         onChanged={() => { directoryTags.reload(); if (tagScope.id === scope?.id) entries.reload(); }} />}

@@ -8,7 +8,7 @@ test('the desktop divider resizes navigation and gives the width back to the cat
   const main = page.getByRole('main');
   const catalogX = async () => (await main.boundingBox())!.x;
   const initial = await catalogX();
-  await page.getByRole('button', { name: '作者管理' }).focus();
+  await page.getByRole('button', { name: '整库分享' }).focus();
   await page.keyboard.press('Tab');
   await expect(divider).toBeFocused();
   const handle = (await divider.boundingBox())!;

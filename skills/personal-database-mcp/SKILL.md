@@ -1,6 +1,6 @@
 ---
 name: personal-database-mcp
-description: Use the local Personal Database MCP server to find, organize, edit, or delete library entries, collections, lists, authors, tags, and attachments. Use it when the user asks about their personal library, not for general web research or filesystem search.
+description: Use the local Personal Database MCP server to find, organize, edit, or delete library entries, collections, lists, authors, tags, and attachments, or import a whole-library share ZIP. Use it when the user asks about their personal library, not for general web research or filesystem search.
 ---
 
 # Personal Database MCP
@@ -35,6 +35,12 @@ Use `PERSONAL_DATABASE_MCP_READ_TOKEN` or `PERSONAL_DATABASE_MCP_DELETE_TOKEN` i
 - `list_attachments` takes the entry `id` and reads metadata only. Use `read_attachment` with the attachment `id` for original bytes, or `upload_attachment` with `entry_id`, `name`, and standard `base64`. Both inline tools are limited to 256 KiB of decoded bytes. Only upload bytes the user selected or supplied. A name is a label, not a path the server will open.
 - For large files, call `prepare_attachment_upload` with `entry_id`, `name`, and the exact byte `size` (up to 1 GiB), or `prepare_attachment_download` with the attachment `id`. Send the returned HTTP `method` to the returned `path` on the same origin as the MCP endpoint. Send the same bearer credential plus the returned `ticket` in the returned `ticket_header`. Upload raw bytes, not multipart or JSON; download with a plain GET, without `Range`. Tickets expire after five minutes and work once. Get a new ticket for a failed transfer after checking whether the previous upload landed. If the client cannot make this separate HTTP request, explain that it cannot transfer the large file; do not fall back to an unapproved path or public upload.
 - After uploading an image, read the entry again to get a fresh `version`, then call `set_cover` with `entry_id`, `attachment_id`, and `if_version`. The image must belong to that entry. `clear_cover` takes `entry_id` and `if_version` and leaves the file intact.
+
+## Import a whole-library share ZIP
+
+1. Use only a ZIP the user selected. Compute its exact size and hex SHA-256 locally, then call `start_library_import` with `name`, `size`, and `sha256`. Do not send a local/server path, remote URL, or Base64 to the tool.
+2. PUT raw bytes to `upload.path` on the same MCP origin with the same Bearer credential. Send `Content-Range: bytes start-end/total` (inclusive end), at most `upload.max_chunk_bytes` per request. Use the returned `uploaded_bytes` as the next offset. After a lost response or restart call `get_library_import` with `task_id` and continue from its `task.uploaded_bytes`. Share chunks do not use attachment tickets. If the client cannot make the authenticated transfer, do not bypass it.
+3. Poll `get_library_import` while the server validates. At `awaiting_confirmation`, summarize the record counts and collection/author conflicts from `task.preview`, and obtain explicit user approval before calling `confirm_library_import` with `task_id` and `preview_id`. Re-review any new preview after a conflict. Report `completed`, `duplicate`, or the reported failure; a completed import adds new collections without overwriting existing entries.
 
 ## Confirm deletions
 
